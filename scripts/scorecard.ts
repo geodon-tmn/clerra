@@ -4,6 +4,7 @@
  *
  *   npm run scorecard                       # all configured models, all documents
  *   npm run scorecard -- --providers anthropic,openai --limit 10
+ *   npm run scorecard -- --share            # also write a report to paste into the chat
  */
 import { existsSync, promises as fs } from "node:fs";
 import path from "node:path";
@@ -13,6 +14,7 @@ import { runExtraction, type RunResult } from "../lib/extract/run";
 import { scoreDoc, type DocScore, type FieldScore } from "../lib/score";
 import { DIRS, keyOf, listReceipts, loadAnswer, saveRun } from "../lib/store";
 import { PROMPT_VERSION } from "../lib/extract/prompt";
+import { buildShareReport } from "../lib/share";
 
 if (existsSync(".env")) process.loadEnvFile(".env");
 
@@ -23,8 +25,9 @@ const arg = (name: string) => {
 };
 const wanted = arg("providers")?.split(",");
 const limit = Number(arg("limit") ?? Infinity);
+const share = args.includes("--share");
 
-type Row = { file: string; provider: string; result: RunResult; score: DocScore; handwritten: boolean };
+type Row = { file: string; provider: string; result: RunResult; score: DocScore; handwritten: boolean; answer: Awaited<ReturnType<typeof loadAnswer>> & object };
 
 const FIELD_LABELS: [keyof FieldScore, string][] = [
   ["supplier", "Supplier"], ["date", "Date"], ["total", "Total"], ["bill_no", "Bill no."],
@@ -65,7 +68,7 @@ async function main() {
     for (const result of results) {
       await saveRun(keyOf(file), { ...result, fileName: file });
       const score = scoreDoc(result.extraction, answer);
-      rows.push({ file, provider: result.provider, result, score, handwritten: Boolean(answer.handwritten) });
+      rows.push({ file, provider: result.provider, result, score, handwritten: Boolean(answer.handwritten), answer });
       console.log(`  ${score.core ? "✓" : "✗"} ${result.provider.padEnd(10)} ${file}${result.error ? `  (${result.error})` : ""}`);
     }
   }
@@ -106,6 +109,16 @@ async function main() {
   const out = path.join(DIRS.reports, `scorecard-${stamp}.md`);
   await fs.writeFile(out, lines.join("\n"));
   console.log(`\n${lines.slice(4, 4 + table.length + 2).join("\n")}\n\nFull report: ${out}`);
+
+  if (share) {
+    const shareText = buildShareReport(
+      rows.map((r) => ({ key: keyOf(r.file), provider: r.provider, model: r.result.model, promptVersion: r.result.promptVersion, extraction: r.result.extraction, flags: r.result.flags, error: r.result.error, answer: r.answer })),
+      `${new Date().toISOString().slice(0, 10)} · scorecard run · prompt ${PROMPT_VERSION} · ${docs.length} documents`,
+    );
+    const shareOut = path.join(DIRS.reports, `share-${stamp}.md`);
+    await fs.writeFile(shareOut, shareText);
+    console.log(`Share report (no images or file names): ${shareOut}. Attach or paste it into the chat.`);
+  }
 }
 
 main().catch((e) => {

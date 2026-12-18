@@ -44,6 +44,18 @@ npm run scorecard -- --limit 10
 
 It prints a summary and saves a full report in `reports/`, including a list of every miss. Our target is **90%** of documents with supplier, date and total all right before human review.
 
+## Sharing results with Claude
+
+After testing in the lab, run this in the Shell. It makes no new model calls:
+
+```
+npm run share
+```
+
+It lists each model's latest reading of every saved document: a summary, then every miss with what was read and the correct value. Images and file names are left out; documents are named by a short ID. The report is saved in `reports/share-<date>.md`. Attach or paste it into the chat so Claude can adjust the prompt and checks.
+
+`npm run scorecard -- --share` does the same after a fresh scorecard run.
+
 ## Changing the prompt
 
 The prompt is in `lib/extract/prompt.ts`. Bump `PROMPT_VERSION` with every change, then rerun the scorecard to compare versions. Every run records the model and prompt version it used.
