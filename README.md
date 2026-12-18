@@ -23,6 +23,8 @@ Before building the app, we measure how accurately each AI model reads real Barb
 
 A model appears in the lab only when both its key and model name are set.
 
+To check your keys, run `npm run check-keys` in the Shell. It makes one tiny request per model and says whether the key and model name work, without printing the keys.
+
 ## Using the lab
 
 1. Try the fictional sample first: `test-data/samples/island-produce.png`. Its correct answer is in `test-data/samples/island-produce.json`.

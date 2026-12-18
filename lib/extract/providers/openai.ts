@@ -2,12 +2,13 @@ import OpenAI from "openai";
 import type { ResponseInputItem } from "openai/resources/responses/responses";
 import type { Provider, PreparedFile, Message } from "./types";
 import { priceFromEnv } from "./price";
+import { cleanSecret } from "./env";
 
 export function openaiProvider(): Provider | null {
-  const apiKey = process.env.OPENAI_API_KEY;
-  const model = process.env.OPENAI_MODEL;
+  const apiKey = cleanSecret("OPENAI_API_KEY");
+  const model = cleanSecret("OPENAI_MODEL");
   if (!apiKey || !model) return null;
-  const client = new OpenAI({ apiKey });
+  const client = new OpenAI({ apiKey, baseURL: "https://api.openai.com/v1" });
 
   return {
     id: "openai",
