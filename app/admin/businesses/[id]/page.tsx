@@ -7,7 +7,7 @@ import { getClient, listImported, listPeople, readiness } from "@/lib/clients";
 import type { ImportKind } from "@/lib/imports";
 import { STARTER_KINDS } from "@/lib/starter-chart";
 import {
-  addBusinessPerson, addStarterChart, addStarterVat, clearBusinessList, importBusinessList, removeBusinessPerson, saveBusiness, setBusinessStatus,
+  addBusinessPerson, addStarterChart, addStarterVat, clearBusinessList, deleteBusiness, importBusinessList, removeBusinessPerson, saveBusiness, setBusinessStatus,
 } from "../actions";
 
 const STEPS = [
@@ -98,6 +98,27 @@ export default async function Business({ params, searchParams }: { params: Promi
         ) : (
           <div className="card">Only an admin can change business details.</div>
         )
+      )}
+
+      {step === "details" && isAdmin && (
+        <section className="card form danger-zone" style={{ maxWidth: 560 }} aria-labelledby="delete-h">
+          <h2 id="delete-h">Delete this business</h2>
+          {client.status === "active" ? (
+            <p className="muted small" style={{ margin: 0 }}>This business is active. Pause it on the Finish step before you can delete it.</p>
+          ) : (
+            <form action={deleteBusiness.bind(null, id)} className="form">
+              <p className="muted small" style={{ margin: 0 }}>
+                Removes {client.name}
+                {people.length > 0 ? `, its ${people.length} ${people.length === 1 ? "person" : "people"} (they can no longer sign in),` : ""} and its supplier list, accounts and tax codes. This can&rsquo;t be undone.
+              </p>
+              <label>
+                <span>Type <strong>{client.name}</strong> to confirm</span>
+                <input name="confirmName" required autoComplete="off" data-lpignore="true" data-1p-ignore="true" />
+              </label>
+              <button type="submit" className="btn btn-danger">Delete business</button>
+            </form>
+          )}
+        </section>
       )}
 
       {step === "people" && (

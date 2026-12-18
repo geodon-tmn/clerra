@@ -219,3 +219,21 @@ export async function addStarterTaxCodes(db: Database, user: User, clientId: str
   await audit(db, { userId: user.id, clientId, objectType: "taxCodes", action: "starter", newValue: { added: inserted.length } });
   return { added: inserted.length, kept: rows.length - inserted.length };
 }
+
+/**
+ * Delete a business and everything enrolled with it: its people (and their sign-ins), suppliers,
+ * accounts and tax codes (ADM-01). Admin only. An active business must be paused first, and the
+ * admin must type its name to confirm. The audit log keeps a record of the deletion.
+ * When documents and extractions exist (later milestones), they must be kept or archived (AUD-02)
+ * before this is allowed.
+ */
+export async function deleteClient(db: Database, user: User, clientId: string, confirmName: string) {
+  mustBeAdmin(user);
+  const c = await getClient(db, user, clientId);
+  if (!c) throw new Error("Business not found.");
+  if (c.status === "active") throw new Error("Pause the business before deleting it.");
+  if (confirmName.trim() !== c.name.trim()) throw new Error("Type the business name exactly to confirm.");
+  const people = await db.select({ name: users.name, email: users.email, role: users.role }).from(users).where(eq(users.clientId, clientId));
+  await db.delete(clients).where(eq(clients.id, clientId));
+  await audit(db, { userId: user.id, clientId, objectType: "client", objectId: clientId, action: "delete", oldValue: { ...c, people } });
+}

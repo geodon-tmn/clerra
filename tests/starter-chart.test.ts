@@ -58,3 +58,25 @@ describe("starter chart of accounts (SUP-04)", () => {
     );
   });
 });
+
+describe("deleting a business (ADM-01)", () => {
+  it("needs admin, a paused or setting-up business and the exact name, then removes everything", async () => {
+    const { deleteClient } = await import("@/lib/clients");
+    const { auditLog, users, accounts } = await import("@/db/schema");
+    const owner = await addPerson(db, admin, clientId, { name: "Dana", email: "dana@x.test", role: "owner" });
+    await addStarterAccounts(db, admin, clientId, "food");
+    await addStarterTaxCodes(db, admin, clientId);
+    await expect(deleteClient(db, owner, clientId, "Bay Street Kitchen")).rejects.toBeInstanceOf(Forbidden);
+    await expect(deleteClient(db, admin, clientId, "Bay Street")).rejects.toThrow(/exactly/);
+    const { setClientStatus } = await import("@/lib/clients");
+    await setClientStatus(db, admin, clientId, "active");
+    await expect(deleteClient(db, admin, clientId, "Bay Street Kitchen")).rejects.toThrow(/Pause/);
+    await setClientStatus(db, admin, clientId, "paused");
+    await deleteClient(db, admin, clientId, "Bay Street Kitchen");
+    expect(await db.select().from(users).then((r) => r.filter((u) => u.clientId === clientId))).toHaveLength(0);
+    expect(await db.select().from(accounts)).toHaveLength(0);
+    const log = await db.select().from(auditLog);
+    expect(log.some((a) => a.action === "delete" && a.objectId === clientId)).toBe(true);
+    expect((await db.select().from(users)).some((u) => u.id === admin.id)).toBe(true);
+  });
+});

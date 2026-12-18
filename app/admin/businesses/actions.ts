@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getDb } from "@/db";
 import { requireUser } from "@/lib/auth";
-import { addPerson, addStarterAccounts, addStarterTaxCodes, clearList, ClientInput, createClient, importList, removePerson, setClientStatus, updateClient } from "@/lib/clients";
+import { addPerson, addStarterAccounts, addStarterTaxCodes, clearList, deleteClient, ClientInput, createClient, importList, removePerson, setClientStatus, updateClient } from "@/lib/clients";
 import { parseImport, type ImportKind } from "@/lib/imports";
 import { getLead, setLeadStatus } from "@/lib/leads";
 import { STARTER_KINDS, type StarterKind } from "@/lib/starter-chart";
@@ -128,4 +128,15 @@ export async function addStarterVat(id: string) {
   const user = await requireUser(["admin"]);
   const { added } = await addStarterTaxCodes(await getDb(), user, id);
   redirect(back(id, "tax", { ok: `Added ${added} VAT codes.` }));
+}
+
+export async function deleteBusiness(id: string, formData: FormData) {
+  const user = await requireUser(["admin"]);
+  try {
+    await deleteClient(await getDb(), user, id, String(formData.get("confirmName") ?? ""));
+  } catch (e) {
+    redirect(back(id, "details", { error: (e as Error).message }));
+  }
+  revalidatePath("/admin");
+  redirect("/admin?deleted=1");
 }
