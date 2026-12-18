@@ -3,6 +3,7 @@ import type { PreparedFile, Message } from "./providers/types";
 import { SYSTEM_PROMPT, USER_PROMPT, RETRY_PROMPT, PROMPT_VERSION } from "./prompt";
 import { parseExtraction } from "./parse";
 import { runChecks, type Flag } from "./checks";
+import { inferVat, type Inference } from "./infer";
 import { costUsd } from "./providers/price";
 import type { Extraction } from "./schema";
 
@@ -18,6 +19,8 @@ export type RunResult = {
   /** Every raw model response, kept for tracing (EXT-05). */
   raw: string[];
   extraction: Extraction | null;
+  /** Values worked out by code rather than read from the document. */
+  inferred: Inference[];
   error: string | null;
   flags: Flag[];
 };
@@ -30,6 +33,7 @@ export async function runExtraction(provider: Provider, file: PreparedFile): Pro
   let inputTokens = 0;
   let outputTokens = 0;
   let extraction: Extraction | null = null;
+  let inferred: Inference[] = [];
   let error: string | null = null;
   let attempts = 0;
 
@@ -41,7 +45,7 @@ export async function runExtraction(provider: Provider, file: PreparedFile): Pro
       outputTokens += res.outputTokens;
       const parsed = parseExtraction(res.text);
       if (parsed.ok) {
-        extraction = parsed.data;
+        ({ extraction, inferred } = inferVat(parsed.data));
         error = null;
         break;
       }
@@ -65,6 +69,13 @@ export async function runExtraction(provider: Provider, file: PreparedFile): Pro
     raw,
     extraction,
     error,
-    flags: extraction ? runChecks(extraction) : [],
+    inferred,
+    flags: extraction
+      ? [
+          ...inferred.map((i): Flag => ({ code: "VAT_INFERRED", field: i.field, message: i.message })),
+          // A worked-out value already has its own flag; don't also call it "read with low confidence".
+          ...runChecks(extraction).filter((f) => !(f.code === "LOW_CONFIDENCE" && inferred.some((i) => i.field === f.field))),
+        ]
+      : [],
   };
 }

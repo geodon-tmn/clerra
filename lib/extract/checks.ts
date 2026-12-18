@@ -11,7 +11,8 @@ export type Flag = {
     | "LINES_MISMATCH"
     | "VAT_RATE"
     | "FUTURE_DATE"
-    | "OLD_DATE";
+    | "OLD_DATE"
+    | "VAT_INFERRED";
   message: string;
   field?: string;
 };

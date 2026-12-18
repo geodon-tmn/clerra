@@ -2,7 +2,7 @@
  * The extraction prompt. Bump PROMPT_VERSION on every change so each
  * extraction can be traced to the prompt that produced it (EXT-05).
  */
-export const PROMPT_VERSION = "v1";
+export const PROMPT_VERSION = "v2";
 
 export const SYSTEM_PROMPT = `You read receipts, supplier bills and invoices for small businesses in Barbados and return their contents as JSON for bookkeeping.
 
@@ -13,6 +13,7 @@ Rules:
 - Dates are usually written day first (DD/MM/YYYY) in Barbados. Return dates as YYYY-MM-DD. If the year is handwritten or unclear, lower the confidence.
 - Amounts are plain numbers with 2 decimals and no currency symbol or commas. Currency is "BBD" unless the document clearly shows another (e.g. "USD").
 - VAT in Barbados is 17.5% on standard-rated items. Many fresh foods are zero-rated. Give each line a tax_code: "VAT_17_5" for 17.5% items, "NO_VAT" for zero-rated or exempt items, "OTHER" for anything else, or null if you cannot tell.
+- If VAT is charged but its amount isn't printed (for a line or the whole bill), still set the tax_code, but leave tax_amount and vat as null. Don't calculate VAT yourself; it is worked out afterwards at the standard rate.
 - Record every line item. description is the line as printed, including quantity, units and unit price if shown (e.g. "Barracuda 22 lb at $18"). Also fill quantity, unit, unit_price and amount where you can.
 - payment_status is "paid" for receipts and bills marked paid or cash, "unpaid" for invoices or bills still owed, or null if unclear.
 - bill_no is the invoice, bill or receipt number exactly as written, keeping leading zeros.
