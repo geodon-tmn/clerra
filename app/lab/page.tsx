@@ -38,6 +38,7 @@ export default function LabPage() {
   const [active, setActive] = useState(0);
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  const [showDoc, setShowDoc] = useState(true);
 
   useEffect(() => {
     fetch("/api/lab/providers")
@@ -177,8 +178,11 @@ export default function LabPage() {
       {data && answer && (
         <section className="review">
           <div className="card viewer">
-            <h2>Document</h2>
-            {preview && (isPdf ? (
+            <div className="viewer-head">
+              <h2>Document</h2>
+              <button onClick={() => setShowDoc(!showDoc)} aria-expanded={showDoc}>{showDoc ? "Hide" : "Show"}</button>
+            </div>
+            {showDoc && preview && (isPdf ? (
               <object data={preview} type="application/pdf" aria-label="Uploaded PDF" className="doc" />
             ) : isHeic ? (
               <p className="muted">HEIC photos can't be previewed in most browsers. The models receive a JPEG copy.</p>
