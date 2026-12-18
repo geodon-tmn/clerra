@@ -5,6 +5,7 @@ import { accounts, clients, settings, suppliers, taxCodes, users, type User } fr
 import { audit } from "./audit";
 import { canSeeClient, isStaffRole, normalizeEmail } from "./auth/core";
 import type { ImportKind, ImportRow } from "./imports";
+import { starterChart, starterTaxCodes, type StarterKind } from "./starter-chart";
 
 export class Forbidden extends Error {
   constructor() {
@@ -185,4 +186,54 @@ export async function updateSettings(db: Database, user: User, input: z.input<ty
   };
   await db.update(settings).set(next).where(eq(settings.id, 1));
   await audit(db, { userId: user.id, objectType: "settings", objectId: "1", action: "update", oldValue: before, newValue: next });
+}
+
+/**
+ * Add Clerra's starter chart of accounts for a business with no usable chart (SUP-04).
+ * Accounts already on the list are kept; new ones are marked as starter accounts.
+ */
+export async function addStarterAccounts(db: Database, user: User, clientId: string, kind: StarterKind) {
+  mustBeAdmin(user);
+  if (!(await getClient(db, user, clientId))) throw new Error("Business not found.");
+  const rows = starterChart(kind);
+  const inserted = await db
+    .insert(accounts)
+    .values(rows.map((r) => ({ clientId, fullName: r.name, type: r.type, source: "starter" as const })))
+    .onConflictDoNothing()
+    .returning({ id: accounts.id });
+  await audit(db, { userId: user.id, clientId, objectType: "accounts", action: "starter", newValue: { kind, added: inserted.length } });
+  return { added: inserted.length, kept: rows.length - inserted.length };
+}
+
+/** Add the standard VAT codes (No VAT and the standard rate from settings) (SUP-05). */
+export async function addStarterTaxCodes(db: Database, user: User, clientId: string) {
+  mustBeAdmin(user);
+  if (!(await getClient(db, user, clientId))) throw new Error("Business not found.");
+  const { vatRate } = await getSettings(db);
+  const rows = starterTaxCodes(Number(vatRate));
+  const inserted = await db
+    .insert(taxCodes)
+    .values(rows.map((r) => ({ clientId, name: r.name, rate: String(r.rate), source: "starter" as const })))
+    .onConflictDoNothing()
+    .returning({ id: taxCodes.id });
+  await audit(db, { userId: user.id, clientId, objectType: "taxCodes", action: "starter", newValue: { added: inserted.length } });
+  return { added: inserted.length, kept: rows.length - inserted.length };
+}
+
+/**
+ * Delete a business and everything enrolled with it: its people (and their sign-ins), suppliers,
+ * accounts and tax codes (ADM-01). Admin only. An active business must be paused first, and the
+ * admin must type its name to confirm. The audit log keeps a record of the deletion.
+ * When documents and extractions exist (later milestones), they must be kept or archived (AUD-02)
+ * before this is allowed.
+ */
+export async function deleteClient(db: Database, user: User, clientId: string, confirmName: string) {
+  mustBeAdmin(user);
+  const c = await getClient(db, user, clientId);
+  if (!c) throw new Error("Business not found.");
+  if (c.status === "active") throw new Error("Pause the business before deleting it.");
+  if (confirmName.trim() !== c.name.trim()) throw new Error("Type the business name exactly to confirm.");
+  const people = await db.select({ name: users.name, email: users.email, role: users.role }).from(users).where(eq(users.clientId, clientId));
+  await db.delete(clients).where(eq(clients.id, clientId));
+  await audit(db, { userId: user.id, clientId, objectType: "client", objectId: clientId, action: "delete", oldValue: { ...c, people } });
 }

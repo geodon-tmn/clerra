@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Logo } from "@/components/Logo";
 import { currentUser } from "@/lib/auth";
@@ -19,7 +20,7 @@ export default async function SignIn({ searchParams }: { searchParams: Promise<R
   return (
     <main className="auth">
       <div className="auth-card stack">
-        <Logo />
+        <Link href="/" aria-label="Clerra home" style={{ textDecoration: "none", alignSelf: "flex-start" }}><Logo /></Link>
         <div className="card stack">
           <div>
             <h1 className="display" style={{ fontSize: 26, margin: 0 }}>Sign in</h1>
@@ -35,7 +36,7 @@ export default async function SignIn({ searchParams }: { searchParams: Promise<R
           <form action={requestLink} className="form">
             <label>
               Work email
-              <input type="email" name="email" autoComplete="email" inputMode="email" required placeholder="you@yourbusiness.com" />
+              <input type="email" name="email" autoComplete="email" inputMode="email" required placeholder="you@yourbusiness.com" data-lpignore="true" data-1p-ignore="true" />
             </label>
             <button type="submit" className="btn btn-primary btn-block">Email me a sign-in link</button>
           </form>

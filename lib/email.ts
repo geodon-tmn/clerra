@@ -3,6 +3,26 @@
  * through Resend. Otherwise (development) the link is printed in the server
  * console, so you can sign in before email is set up.
  */
+/** Send a plain-text email through Resend, or print it in the console when email isn't set up. */
+export async function sendEmail(to: string, subject: string, text: string): Promise<"email" | "console"> {
+  const key = process.env.RESEND_API_KEY?.trim();
+  const from = process.env.EMAIL_FROM?.trim();
+  if (!key || !from) {
+    console.log(`\n[email] To ${to}: ${subject}\n${text}\n`);
+    return "console";
+  }
+  const res = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+    body: JSON.stringify({ from, to, subject, text }),
+  });
+  if (!res.ok) {
+    console.error(`[email] Email to ${to} failed (${res.status}): ${subject}\n${text}`);
+    return "console";
+  }
+  return "email";
+}
+
 export async function sendSignInLink(to: string, url: string): Promise<"email" | "console"> {
   const key = process.env.RESEND_API_KEY?.trim();
   const from = process.env.EMAIL_FROM?.trim();

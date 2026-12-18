@@ -34,6 +34,12 @@ To check your keys, run `npm run check-keys` in the Shell. It makes one tiny req
 5. In **Admin → Enrol a business**, work through the six steps: details, people, suppliers, chart of accounts, tax codes, finish. Suppliers and accounts can be uploaded as the CSV exported from QuickBooks or Zoho, or pasted one per line.
 6. Owners and staff you add sign in the same way and land on the customer app at `/app`. They can't see the admin portal, the lab or other businesses.
 
+## Website (milestone 6)
+
+- The home page is at `/`, with privacy and terms at `/privacy` and `/terms`. Both legal pages are marked as drafts until their wording is confirmed.
+- The sign-up form saves each request under **Admin → Sign-ups** and emails `ADMIN_EMAIL` (or prints the alert in the Console until email is set up). From a request, **Enrol this business** fills in the business and adds the contact as owner.
+- Set `WHATSAPP_NUMBER` (with country code) in Secrets to show the WhatsApp chat button.
+
 ## Using the lab
 
 1. Try the fictional sample first: `test-data/samples/island-produce.png`. Its correct answer is in `test-data/samples/island-produce.json`.
