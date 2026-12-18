@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { userWithRole } from "@/lib/auth";
 import { z } from "zod";
 import { Answer } from "@/lib/extract/schema";
 import { saveAnswer } from "@/lib/store";
@@ -13,6 +14,7 @@ const Body = z.object({
 
 /** Save the corrected values as this document's answer key. */
 export async function POST(req: Request) {
+  if (!(await userWithRole(["admin", "reviewer"]))) return NextResponse.json({ error: "Sign in as Clerra staff." }, { status: 401 });
   const parsed = Body.safeParse(await req.json());
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") }, { status: 400 });

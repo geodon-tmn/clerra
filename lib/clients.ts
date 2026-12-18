@@ -1,0 +1,188 @@
+import { and, asc, count, eq, sql } from "drizzle-orm";
+import { z } from "zod";
+import type { Database } from "@/db";
+import { accounts, clients, settings, suppliers, taxCodes, users, type User } from "@/db/schema";
+import { audit } from "./audit";
+import { canSeeClient, isStaffRole, normalizeEmail } from "./auth/core";
+import type { ImportKind, ImportRow } from "./imports";
+
+export class Forbidden extends Error {
+  constructor() {
+    super("Not allowed");
+  }
+}
+
+const mustBeAdmin = (u: User) => {
+  if (u.role !== "admin") throw new Forbidden();
+};
+
+export const ClientInput = z.object({
+  name: z.string().trim().min(2, "Enter the business name"),
+  vatRegistered: z.boolean(),
+  currency: z.enum(["BBD", "USD"]),
+  booksType: z.enum(["qbo", "qbd", "zoho", "csv", "xlsx"]),
+  approvalMode: z.enum(["automatic", "client_approves"]),
+});
+export type ClientInput = z.infer<typeof ClientInput>;
+
+export const UserInput = z.object({
+  name: z.string().trim().min(1, "Enter a name"),
+  email: z.string().trim().email("Enter a valid email"),
+  whatsappNumber: z
+    .string()
+    .trim()
+    .transform((v) => v.replace(/[^\d+]/g, ""))
+    .refine((v) => v === "" || /^\+?\d{7,15}$/.test(v), "Enter a WhatsApp number with country code, e.g. +1 246 555 0123")
+    .optional(),
+  role: z.enum(["owner", "staff"]),
+});
+
+/** Businesses this user can see (ADM-06). Owners and staff see only their own (NFR-03). */
+export async function listClients(db: Database, user: User) {
+  const counts = (table: typeof users | typeof suppliers | typeof accounts | typeof taxCodes) =>
+    db.select({ clientId: table.clientId, n: count() }).from(table).groupBy(table.clientId);
+  const rows = await db
+    .select()
+    .from(clients)
+    .where(isStaffRole(user.role) ? undefined : eq(clients.id, user.clientId ?? "00000000-0000-0000-0000-000000000000"))
+    .orderBy(asc(clients.name));
+  const [u, s, a, t] = await Promise.all([counts(users), counts(suppliers), counts(accounts), counts(taxCodes)]);
+  const n = (list: { clientId: string | null; n: number }[], id: string) => list.find((r) => r.clientId === id)?.n ?? 0;
+  return rows.map((c) => ({ ...c, people: n(u, c.id), suppliers: n(s, c.id), accounts: n(a, c.id), taxCodes: n(t, c.id) }));
+}
+
+export async function getClient(db: Database, user: User, clientId: string) {
+  if (!canSeeClient(user, clientId)) throw new Forbidden();
+  const [c] = await db.select().from(clients).where(eq(clients.id, clientId)).limit(1);
+  return c ?? null;
+}
+
+export async function createClient(db: Database, user: User, input: ClientInput) {
+  mustBeAdmin(user);
+  const [c] = await db.insert(clients).values(input).returning();
+  await audit(db, { userId: user.id, clientId: c.id, objectType: "client", objectId: c.id, action: "create", newValue: input });
+  return c;
+}
+
+export async function updateClient(db: Database, user: User, clientId: string, input: ClientInput) {
+  mustBeAdmin(user);
+  const before = await getClient(db, user, clientId);
+  const [c] = await db.update(clients).set(input).where(eq(clients.id, clientId)).returning();
+  await audit(db, { userId: user.id, clientId, objectType: "client", objectId: clientId, action: "update", oldValue: before, newValue: input });
+  return c;
+}
+
+export async function setClientStatus(db: Database, user: User, clientId: string, status: "setting_up" | "active" | "paused") {
+  mustBeAdmin(user);
+  if (status === "active") {
+    const missing = (await readiness(db, user, clientId)).missing;
+    if (missing.length) throw new Error(`Before activating, add: ${missing.join(", ")}.`);
+  }
+  await db.update(clients).set({ status }).where(eq(clients.id, clientId));
+  await audit(db, { userId: user.id, clientId, objectType: "client", objectId: clientId, action: `status:${status}` });
+}
+
+/** What setup still needs before the business can receive documents (ADM-01). */
+export async function readiness(db: Database, user: User, clientId: string) {
+  if (!canSeeClient(user, clientId)) throw new Forbidden();
+  const [owners] = await db.select({ n: count() }).from(users).where(and(eq(users.clientId, clientId), eq(users.role, "owner")));
+  const [accts] = await db.select({ n: count() }).from(accounts).where(eq(accounts.clientId, clientId));
+  const [codes] = await db.select({ n: count() }).from(taxCodes).where(eq(taxCodes.clientId, clientId));
+  const missing: string[] = [];
+  if (!owners.n) missing.push("an owner");
+  if (!accts.n) missing.push("the chart of accounts");
+  if (!codes.n) missing.push("tax codes");
+  return { owners: owners.n, accounts: accts.n, taxCodes: codes.n, missing };
+}
+
+export async function listPeople(db: Database, user: User, clientId: string) {
+  if (!canSeeClient(user, clientId)) throw new Forbidden();
+  return db.select().from(users).where(eq(users.clientId, clientId)).orderBy(asc(users.name));
+}
+
+export async function addPerson(db: Database, user: User, clientId: string, input: z.input<typeof UserInput>) {
+  mustBeAdmin(user);
+  const v = UserInput.parse(input);
+  const existing = await db.select({ id: users.id }).from(users).where(sql`lower(${users.email}) = ${normalizeEmail(v.email)}`).limit(1);
+  if (existing.length) throw new Error("Someone with that email already has a Clerra account.");
+  const [p] = await db
+    .insert(users)
+    .values({ clientId, name: v.name, email: normalizeEmail(v.email), whatsappNumber: v.whatsappNumber || null, role: v.role })
+    .returning();
+  await audit(db, { userId: user.id, clientId, objectType: "user", objectId: p.id, action: "create", newValue: { name: p.name, email: p.email, role: p.role } });
+  return p;
+}
+
+export async function removePerson(db: Database, user: User, clientId: string, personId: string) {
+  mustBeAdmin(user);
+  const [p] = await db.delete(users).where(and(eq(users.id, personId), eq(users.clientId, clientId))).returning();
+  if (p) await audit(db, { userId: user.id, clientId, objectType: "user", objectId: p.id, action: "delete", oldValue: { name: p.name, email: p.email } });
+}
+
+/** Add imported rows; names already on the list are left as they are. */
+export async function importList(db: Database, user: User, clientId: string, kind: ImportKind, rows: ImportRow[]) {
+  mustBeAdmin(user);
+  if (!(await getClient(db, user, clientId))) throw new Error("Business not found.");
+  if (rows.length === 0) return { added: 0, kept: 0 };
+  let inserted: { id: string }[] = [];
+  if (kind === "suppliers") {
+    inserted = await db.insert(suppliers).values(rows.map((r) => ({ clientId, name: r.name }))).onConflictDoNothing().returning({ id: suppliers.id });
+  } else if (kind === "accounts") {
+    inserted = await db.insert(accounts).values(rows.map((r) => ({ clientId, fullName: r.name, type: r.type ?? null }))).onConflictDoNothing().returning({ id: accounts.id });
+  } else {
+    inserted = await db
+      .insert(taxCodes)
+      .values(rows.map((r) => ({ clientId, name: r.name, rate: r.rate === null || r.rate === undefined ? null : String(r.rate) })))
+      .onConflictDoNothing()
+      .returning({ id: taxCodes.id });
+  }
+  await audit(db, { userId: user.id, clientId, objectType: kind, action: "import", newValue: { rows: rows.length, added: inserted.length } });
+  return { added: inserted.length, kept: rows.length - inserted.length };
+}
+
+export async function listImported(db: Database, user: User, clientId: string) {
+  if (!canSeeClient(user, clientId)) throw new Forbidden();
+  const [s, a, t] = await Promise.all([
+    db.select().from(suppliers).where(eq(suppliers.clientId, clientId)).orderBy(asc(suppliers.name)),
+    db.select().from(accounts).where(eq(accounts.clientId, clientId)).orderBy(asc(accounts.fullName)),
+    db.select().from(taxCodes).where(eq(taxCodes.clientId, clientId)).orderBy(asc(taxCodes.name)),
+  ]);
+  return { suppliers: s, accounts: a, taxCodes: t };
+}
+
+export async function clearList(db: Database, user: User, clientId: string, kind: ImportKind) {
+  mustBeAdmin(user);
+  const table = kind === "suppliers" ? suppliers : kind === "accounts" ? accounts : taxCodes;
+  const removed = await db.delete(table).where(eq(table.clientId, clientId)).returning({ id: table.id });
+  await audit(db, { userId: user.id, clientId, objectType: kind, action: "clear", oldValue: { rows: removed.length } });
+}
+
+/* Settings (ADM-05) */
+
+export const SettingsInput = z.object({
+  vatRatePercent: z.coerce.number().min(0).max(50),
+  confidenceThreshold: z.coerce.number().min(0.5).max(0.99),
+  duplicateWindowDays: z.coerce.number().int().min(0).max(30),
+  billNumberRule: z.enum(["date_supplier", "date_only", "leave_blank"]),
+});
+
+export async function getSettings(db: Database) {
+  const [s] = await db.select().from(settings).where(eq(settings.id, 1)).limit(1);
+  if (s) return s;
+  const [created] = await db.insert(settings).values({ id: 1 }).onConflictDoNothing().returning();
+  return created ?? (await db.select().from(settings).where(eq(settings.id, 1)).limit(1))[0];
+}
+
+export async function updateSettings(db: Database, user: User, input: z.input<typeof SettingsInput>) {
+  mustBeAdmin(user);
+  const v = SettingsInput.parse(input);
+  const before = await getSettings(db);
+  const next = {
+    vatRate: (v.vatRatePercent / 100).toFixed(4),
+    confidenceThreshold: v.confidenceThreshold.toFixed(2),
+    duplicateWindowDays: v.duplicateWindowDays,
+    billNumberRule: v.billNumberRule,
+  };
+  await db.update(settings).set(next).where(eq(settings.id, 1));
+  await audit(db, { userId: user.id, objectType: "settings", objectId: "1", action: "update", oldValue: before, newValue: next });
+}

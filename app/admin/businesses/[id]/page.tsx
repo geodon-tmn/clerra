@@ -1,0 +1,203 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { getDb } from "@/db";
+import { BusinessFields, Notices } from "@/components/BusinessForm";
+import { requireUser } from "@/lib/auth";
+import { getClient, listImported, listPeople, readiness } from "@/lib/clients";
+import type { ImportKind } from "@/lib/imports";
+import {
+  addBusinessPerson, clearBusinessList, importBusinessList, removeBusinessPerson, saveBusiness, setBusinessStatus,
+} from "../actions";
+
+const STEPS = [
+  { id: "details", label: "Business" },
+  { id: "people", label: "People" },
+  { id: "suppliers", label: "Suppliers" },
+  { id: "accounts", label: "Accounts" },
+  { id: "tax", label: "Tax codes" },
+  { id: "finish", label: "Finish" },
+] as const;
+
+const IMPORTS: Record<string, { kind: ImportKind; title: string; help: string; example: string }> = {
+  suppliers: {
+    kind: "suppliers",
+    title: "Supplier list",
+    help: "Export the supplier (vendor) list from their books as CSV and upload it, or paste names one per line. Names are kept exactly as written, so imports match their books.",
+    example: "Vendor\nL.A. Produce\nLashley & Waithe Fish Processors",
+  },
+  accounts: {
+    kind: "accounts",
+    title: "Chart of accounts",
+    help: "Export the chart of accounts as CSV. Use the full account names, e.g. \u201c5000-2 Cost of Goods Sold:Food and Beverage Cost\u201d.",
+    example: "Full name,Type\n5000-2 Cost of Goods Sold:Food and Beverage Cost,Cost of Goods Sold",
+  },
+  tax: {
+    kind: "taxCodes",
+    title: "Tax codes",
+    help: "The VAT codes exactly as their books name them, with the rate. For QuickBooks these are usually \u201cNo VAT (0%)\u201d and \u201c17.5%\u201d.",
+    example: "Tax code,Rate\nNo VAT (0%),0%\n17.5%,17.5%",
+  },
+};
+
+export default async function Business({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | undefined>> }) {
+  const user = await requireUser(["admin", "reviewer"]);
+  const { id } = await params;
+  const q = await searchParams;
+  const db = await getDb();
+  const client = await getClient(db, user, id).catch(() => null);
+  if (!client) notFound();
+  const isAdmin = user.role === "admin";
+  const step = STEPS.some((s) => s.id === q.step) ? q.step! : "details";
+  const [people, lists, ready] = await Promise.all([listPeople(db, user, id), listImported(db, user, id), readiness(db, user, id)]);
+  const done: Record<string, boolean> = {
+    details: true,
+    people: ready.owners > 0,
+    suppliers: lists.suppliers.length > 0,
+    accounts: ready.accounts > 0,
+    tax: ready.taxCodes > 0,
+    finish: client.status === "active",
+  };
+  const imp = IMPORTS[step];
+  const items =
+    step === "suppliers" ? lists.suppliers.map((s) => s.name)
+      : step === "accounts" ? lists.accounts.map((a) => (a.type ? `${a.fullName} · ${a.type}` : a.fullName))
+        : lists.taxCodes.map((t) => (t.rate === null ? t.name : `${t.name} · ${(Number(t.rate) * 100).toFixed(1)}%`));
+
+  return (
+    <>
+      <Link href="/admin" className="small">← Businesses</Link>
+      <div className="row-between">
+        <h1 className="display" style={{ margin: 0, fontSize: 28 }}>{client.name}</h1>
+        <span className={client.status === "active" ? "badge" : client.status === "paused" ? "badge badge-muted" : "badge badge-warn"}>
+          {client.status === "active" ? "Active" : client.status === "paused" ? "Paused" : "Setting up"}
+        </span>
+      </div>
+
+      <nav aria-label="Setup steps">
+        <ol className="steps">
+          {STEPS.map((s, i) => (
+            <li key={s.id}>
+              <Link href={`/admin/businesses/${id}?step=${s.id}`} aria-current={s.id === step ? "step" : undefined} className={done[s.id] ? "done" : undefined}>
+                {i + 1}. {s.label}
+              </Link>
+            </li>
+          ))}
+        </ol>
+      </nav>
+
+      <Notices ok={q.ok} error={q.error} />
+
+      {step === "details" && (
+        isAdmin ? (
+          <form action={saveBusiness.bind(null, id)} className="card form" style={{ maxWidth: 560 }}>
+            <BusinessFields client={client} />
+            <button type="submit" className="btn btn-primary">Save</button>
+          </form>
+        ) : (
+          <div className="card">Only an admin can change business details.</div>
+        )
+      )}
+
+      {step === "people" && (
+        <div className="cards">
+          <section className="card stack" aria-labelledby="people-h">
+            <h2 id="people-h">People ({people.length})</h2>
+            {people.length === 0 ? <p className="muted" style={{ margin: 0 }}>No one yet. Add at least one owner.</p> : (
+              <ul className="list">
+                {people.map((p) => (
+                  <li key={p.id} className="row-between">
+                    <div>
+                      <strong>{p.name}</strong> <span className="badge badge-muted">{p.role === "owner" ? "Owner" : "Staff"}</span>
+                      <div className="muted small">{p.email}{p.whatsappNumber ? ` · ${p.whatsappNumber}` : ""}</div>
+                    </div>
+                    {isAdmin && (
+                      <form action={removeBusinessPerson.bind(null, id, p.id)}>
+                        <button type="submit" className="btn btn-quiet" aria-label={`Remove ${p.name}`}>Remove</button>
+                      </form>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+          {isAdmin && (
+            <form action={addBusinessPerson.bind(null, id)} className="card form" aria-labelledby="add-h">
+              <h2 id="add-h">Add a person</h2>
+              <label>Name<input name="name" required autoComplete="name" /></label>
+              <label>Email<input name="email" type="email" required inputMode="email" autoComplete="email" /><span className="hint">They sign in with this email.</span></label>
+              <label>WhatsApp number<input name="whatsappNumber" type="tel" inputMode="tel" placeholder="+1 246 555 0123" /><span className="hint">Optional for now. Used when WhatsApp is switched on.</span></label>
+              <label>
+                Role
+                <select name="role" defaultValue={people.some((p) => p.role === "owner") ? "staff" : "owner"}>
+                  <option value="owner">Owner: approves entries and downloads exports</option>
+                  <option value="staff">Staff: sends receipts</option>
+                </select>
+              </label>
+              <button type="submit" className="btn btn-primary">Add person</button>
+            </form>
+          )}
+        </div>
+      )}
+
+      {imp && (
+        <div className="cards">
+          <section className="card stack" aria-labelledby="list-h">
+            <div className="row-between">
+              <h2 id="list-h" style={{ margin: 0 }}>{imp.title} ({items.length})</h2>
+              {isAdmin && items.length > 0 && (
+                <form action={clearBusinessList.bind(null, id, imp.kind)}>
+                  <button type="submit" className="btn btn-quiet">Clear list</button>
+                </form>
+              )}
+            </div>
+            {items.length === 0 ? <p className="muted" style={{ margin: 0 }}>Nothing imported yet.</p> : (
+              <ul className="list preview">{items.map((n) => <li key={n}>{n}</li>)}</ul>
+            )}
+          </section>
+          {isAdmin && (
+            <form action={importBusinessList.bind(null, id, imp.kind)} className="card form" aria-labelledby="imp-h">
+              <h2 id="imp-h">Import</h2>
+              <p className="muted small" style={{ margin: 0 }}>{imp.help}</p>
+              <label>CSV file<input type="file" name="file" accept=".csv,text/csv,text/plain" /></label>
+              <label>
+                Or paste the list
+                <textarea name="text" placeholder={imp.example} />
+              </label>
+              <button type="submit" className="btn btn-primary">Import</button>
+              <p className="muted small" style={{ margin: 0 }}>Names already on the list are kept as they are. Importing again only adds new ones.</p>
+            </form>
+          )}
+        </div>
+      )}
+
+      {step === "finish" && (
+        <section className="card stack" style={{ maxWidth: 640 }} aria-labelledby="finish-h">
+          <h2 id="finish-h">Ready to go?</h2>
+          <ul className="list">
+            <li className="row-between"><span>At least one owner</span><span className={ready.owners ? "badge" : "badge badge-warn"}>{ready.owners ? `${ready.owners} added` : "Missing"}</span></li>
+            <li className="row-between"><span>Supplier list</span><span className={lists.suppliers.length ? "badge" : "badge badge-muted"}>{lists.suppliers.length ? `${lists.suppliers.length} suppliers` : "Optional, recommended"}</span></li>
+            <li className="row-between"><span>Chart of accounts</span><span className={ready.accounts ? "badge" : "badge badge-warn"}>{ready.accounts ? `${ready.accounts} accounts` : "Missing"}</span></li>
+            <li className="row-between"><span>Tax codes</span><span className={ready.taxCodes ? "badge" : "badge badge-warn"}>{ready.taxCodes ? `${ready.taxCodes} codes` : "Missing"}</span></li>
+          </ul>
+          {isAdmin && (
+            <div className="row-between">
+              {client.status !== "active" ? (
+                <form action={setBusinessStatus.bind(null, id, "active")}>
+                  <button type="submit" className="btn btn-primary" disabled={ready.missing.length > 0}>Activate business</button>
+                </form>
+              ) : (
+                <form action={setBusinessStatus.bind(null, id, "paused")}>
+                  <button type="submit" className="btn">Pause business</button>
+                </form>
+              )}
+              {client.status === "paused" && (
+                <form action={setBusinessStatus.bind(null, id, "active")}><button type="submit" className="btn btn-primary">Reactivate</button></form>
+              )}
+            </div>
+          )}
+          {ready.missing.length > 0 && <p className="muted small" style={{ margin: 0 }}>Still needed: {ready.missing.join(", ")}.</p>}
+        </section>
+      )}
+    </>
+  );
+}
