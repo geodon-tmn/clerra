@@ -1,0 +1,103 @@
+import { z } from "zod";
+
+/** A value read from the document plus the model's confidence in it (EXT-02). */
+const field = <T extends z.ZodType>(value: T) =>
+  z.object({
+    value: value.nullable(),
+    confidence: z.number().min(0).max(1),
+  });
+
+export const TaxCode = z.enum(["NO_VAT", "VAT_17_5", "OTHER"]);
+export type TaxCode = z.infer<typeof TaxCode>;
+
+/** One line item on a bill or receipt (LIN-01, LIN-02). */
+export const Line = z.object({
+  description: z.string(),
+  quantity: z.number().nullable(),
+  unit: z.string().nullable(),
+  unit_price: z.number().nullable(),
+  amount: z.number().nullable(),
+  tax_code: TaxCode.nullable(),
+  tax_amount: z.number().nullable(),
+  confidence: z.number().min(0).max(1),
+});
+export type Line = z.infer<typeof Line>;
+
+/** What a model must return for one document (EXT-01). */
+export const Extraction = z.object({
+  is_receipt: z.boolean(),
+  document_type: z.enum(["receipt", "invoice", "bill", "credit_note", "statement", "other"]),
+  handwritten: z.boolean(),
+  supplier: field(z.string()),
+  date: field(z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "date must be YYYY-MM-DD")),
+  bill_no: field(z.string()),
+  currency: field(z.string()),
+  payment_status: field(z.enum(["paid", "unpaid"])),
+  payment_method: field(z.string()),
+  subtotal: field(z.number()),
+  vat: field(z.number()),
+  total: field(z.number()),
+  suggested_category: field(z.string()),
+  lines: z.array(Line),
+  notes: z.string().nullable(),
+});
+export type Extraction = z.infer<typeof Extraction>;
+
+/** The corrected values a person saves for a test document: the answer key. */
+export const AnswerLine = z.object({
+  description: z.string(),
+  quantity: z.number().nullable(),
+  amount: z.number().nullable(),
+  tax_code: TaxCode.nullable(),
+  tax_amount: z.number().nullable(),
+});
+export const Answer = z.object({
+  supplier: z.string().nullable(),
+  date: z.string().nullable(),
+  bill_no: z.string().nullable(),
+  currency: z.string().nullable(),
+  payment_status: z.enum(["paid", "unpaid"]).nullable(),
+  subtotal: z.number().nullable(),
+  vat: z.number().nullable(),
+  total: z.number().nullable(),
+  lines: z.array(AnswerLine),
+  handwritten: z.boolean().optional(),
+  note: z.string().optional(),
+});
+export type Answer = z.infer<typeof Answer>;
+
+/** The headline fields scored and shown first. */
+export const CORE_FIELDS = ["supplier", "date", "total"] as const;
+export const SCALAR_FIELDS = [
+  "supplier",
+  "date",
+  "bill_no",
+  "currency",
+  "payment_status",
+  "subtotal",
+  "vat",
+  "total",
+] as const;
+export type ScalarField = (typeof SCALAR_FIELDS)[number];
+
+/** Turn a model extraction into an answer-key draft for a person to correct. */
+export function toAnswerDraft(e: Extraction): Answer {
+  return {
+    supplier: e.supplier.value,
+    date: e.date.value,
+    bill_no: e.bill_no.value,
+    currency: e.currency.value,
+    payment_status: e.payment_status.value,
+    subtotal: e.subtotal.value,
+    vat: e.vat.value,
+    total: e.total.value,
+    lines: e.lines.map((l) => ({
+      description: l.description,
+      quantity: l.quantity,
+      amount: l.amount,
+      tax_code: l.tax_code,
+      tax_amount: l.tax_amount,
+    })),
+    handwritten: e.handwritten,
+  };
+}

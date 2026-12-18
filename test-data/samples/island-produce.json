@@ -1,0 +1,28 @@
+{
+  "supplier": "Island Produce",
+  "date": "2026-11-25",
+  "bill_no": "45",
+  "currency": "BBD",
+  "payment_status": "unpaid",
+  "subtotal": 40,
+  "vat": 7,
+  "total": 47,
+  "lines": [
+    {
+      "description": "Tomatoes 3 lb @ 10.00",
+      "quantity": 3,
+      "amount": 30,
+      "tax_code": "VAT_17_5",
+      "tax_amount": 5.25
+    },
+    {
+      "description": "Onions 2 lb @ 5.00",
+      "quantity": 2,
+      "amount": 10,
+      "tax_code": "VAT_17_5",
+      "tax_amount": 1.75
+    }
+  ],
+  "handwritten": false,
+  "note": "Fictional sample receipt for trying the lab."
+}

@@ -1,0 +1,70 @@
+import type { Provider } from "./providers/types";
+import type { PreparedFile, Message } from "./providers/types";
+import { SYSTEM_PROMPT, USER_PROMPT, RETRY_PROMPT, PROMPT_VERSION } from "./prompt";
+import { parseExtraction } from "./parse";
+import { runChecks, type Flag } from "./checks";
+import { costUsd } from "./providers/price";
+import type { Extraction } from "./schema";
+
+export type RunResult = {
+  provider: string;
+  model: string;
+  promptVersion: string;
+  ms: number;
+  inputTokens: number;
+  outputTokens: number;
+  costUsd: number | null;
+  attempts: number;
+  /** Every raw model response, kept for tracing (EXT-05). */
+  raw: string[];
+  extraction: Extraction | null;
+  error: string | null;
+  flags: Flag[];
+};
+
+/** Run one document through one model, retrying once on invalid output (EXT-03). */
+export async function runExtraction(provider: Provider, file: PreparedFile): Promise<RunResult> {
+  const started = Date.now();
+  const turns: Message[] = [{ role: "user", text: USER_PROMPT }];
+  const raw: string[] = [];
+  let inputTokens = 0;
+  let outputTokens = 0;
+  let extraction: Extraction | null = null;
+  let error: string | null = null;
+  let attempts = 0;
+
+  for (attempts = 1; attempts <= 2; attempts++) {
+    try {
+      const res = await provider.call(file, SYSTEM_PROMPT, turns);
+      raw.push(res.text);
+      inputTokens += res.inputTokens;
+      outputTokens += res.outputTokens;
+      const parsed = parseExtraction(res.text);
+      if (parsed.ok) {
+        extraction = parsed.data;
+        error = null;
+        break;
+      }
+      error = parsed.error;
+      turns.push({ role: "assistant", text: res.text }, { role: "user", text: RETRY_PROMPT(parsed.error) });
+    } catch (e) {
+      error = `API error: ${(e as Error).message}`;
+      break;
+    }
+  }
+
+  return {
+    provider: provider.id,
+    model: provider.model,
+    promptVersion: PROMPT_VERSION,
+    ms: Date.now() - started,
+    inputTokens,
+    outputTokens,
+    costUsd: costUsd(provider.price, inputTokens, outputTokens),
+    attempts: Math.min(attempts, 2),
+    raw,
+    extraction,
+    error,
+    flags: extraction ? runChecks(extraction) : [],
+  };
+}

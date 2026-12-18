@@ -1,0 +1,17 @@
+node_modules/
+.next/
+next-env.d.ts
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+
+# Real receipts, answer keys, model runs and reports stay out of git
+test-data/receipts/*
+!test-data/receipts/.gitkeep
+test-data/answers/*
+!test-data/answers/.gitkeep
+data/
+reports/
+
+.DS_Store
