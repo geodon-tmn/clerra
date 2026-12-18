@@ -1,0 +1,34 @@
+import Anthropic from "@anthropic-ai/sdk";
+import type { MessageParam, ContentBlockParam } from "@anthropic-ai/sdk/resources/messages/messages";
+import type { Provider, PreparedFile, Message } from "./types";
+import { priceFromEnv } from "./price";
+
+export function anthropicProvider(): Provider | null {
+  const apiKey = process.env.ANTHROPIC_API_KEY;
+  const model = process.env.ANTHROPIC_MODEL;
+  if (!apiKey || !model) return null;
+  const client = new Anthropic({ apiKey });
+
+  return {
+    id: "anthropic",
+    model,
+    price: priceFromEnv("ANTHROPIC"),
+    async call(file: PreparedFile, system: string, turns: Message[]) {
+      const fileBlock: ContentBlockParam =
+        file.mimeType === "application/pdf"
+          ? { type: "document", source: { type: "base64", media_type: "application/pdf", data: file.base64 } }
+          : { type: "image", source: { type: "base64", media_type: file.mimeType, data: file.base64 } };
+
+      const messages: MessageParam[] = turns.map((t, i) => ({
+        role: t.role,
+        content: i === 0 ? [fileBlock, { type: "text", text: t.text }] : t.text,
+      }));
+
+      const res = await client.messages.create({ model, max_tokens: 4096, system, messages });
+      const text = res.content
+        .map((b) => (b.type === "text" ? b.text : ""))
+        .join("");
+      return { text, inputTokens: res.usage.input_tokens, outputTokens: res.usage.output_tokens };
+    },
+  };
+}

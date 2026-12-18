@@ -1,1 +1,58 @@
-# clerra
+# Clerra
+
+Snap the receipt. We'll get it into your books.
+
+Clerra reads receipts and supplier bills sent on WhatsApp or uploaded, has a person check them, and produces import files for QuickBooks Online, QuickBooks Desktop, Zoho Books or a CSV/Excel ledger. See `CLAUDE.md` for the project brief and links to the requirements.
+
+## Current stage: extraction lab
+
+Before building the app, we measure how accurately each AI model reads real Barbados receipts.
+
+- **`/lab`**: upload a receipt, run it through one or more models, see the fields and line items beside the image, correct them, and save the corrections as the answer key.
+- **`npm run scorecard`**: runs every saved test receipt through each model and reports accuracy by field, handwritten-bill accuracy, time and cost per document.
+
+## Set up on Replit
+
+1. In Replit, choose **Create Repl → Import from GitHub** and pick `geodon-tmn/clerra`.
+2. Open **Secrets** (the padlock) and add, for each model you want to compare, its key and model name. The names are listed in `.env.example`:
+   - `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`
+   - `OPENAI_API_KEY`, `OPENAI_MODEL`
+   - `GEMINI_API_KEY`, `GEMINI_MODEL`
+   - Optional: `*_PRICE_INPUT` and `*_PRICE_OUTPUT` in USD per million tokens, copied from each provider's pricing page, to see cost per document.
+3. Press **Run**. Open the web view and go to `/lab`.
+
+A model appears in the lab only when both its key and model name are set.
+
+## Using the lab
+
+1. Try the fictional sample first: `test-data/samples/island-produce.png`. Its correct answer is in `test-data/samples/island-produce.json`.
+2. Upload a real receipt or bill (JPG, PNG, WebP, HEIC or PDF, up to 20 MB), tick the models to compare, and press **Read receipt**.
+3. The comparison table shows what each model read, how long it took and what it cost. Press **Show** to see a model's reading in detail.
+4. Fields read with low confidence are orange. Correct anything wrong, including line items and their VAT codes, then press **Save as answer key**. The receipt and its answer join the test set.
+
+Real receipts and answers are saved in `test-data/receipts/` and `test-data/answers/`. They are **not** committed to GitHub, so they stay in your Replit workspace only.
+
+## Running the scorecard
+
+In the Replit **Shell**:
+
+```
+npm run scorecard
+npm run scorecard -- --providers anthropic,openai
+npm run scorecard -- --limit 10
+```
+
+It prints a summary and saves a full report in `reports/`, including a list of every miss. Our target is **90%** of documents with supplier, date and total all right before human review.
+
+## Changing the prompt
+
+The prompt is in `lib/extract/prompt.ts`. Bump `PROMPT_VERSION` with every change, then rerun the scorecard to compare versions. Every run records the model and prompt version it used.
+
+## Development
+
+```
+npm install
+npm run dev        # http://localhost:3000
+npm test           # unit tests
+npm run typecheck
+```
