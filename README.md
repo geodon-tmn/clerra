@@ -25,6 +25,15 @@ A model appears in the lab only when both its key and model name are set.
 
 To check your keys, run `npm run check-keys` in the Shell. It makes one tiny request per model and says whether the key and model name work, without printing the keys.
 
+## Sign-in, admin portal and customer app (milestone 1)
+
+1. In Replit, open **Tools → Database** and create a PostgreSQL database. Replit adds `DATABASE_URL` to Secrets for you. Without it, the app uses a built-in database in `data/pglite` (fine for trying things out, not for real clients).
+2. Add the Secret `ADMIN_EMAIL` with your email. That address becomes the first admin the first time it signs in.
+3. Restart the app and open `/signin`. Enter your email.
+4. Until email is set up, the sign-in link is printed in the **Console**. Copy it into the browser. To send real emails, add `RESEND_API_KEY`, `EMAIL_FROM` and `APP_URL` (your Replit web address).
+5. In **Admin → Enrol a business**, work through the six steps: details, people, suppliers, chart of accounts, tax codes, finish. Suppliers and accounts can be uploaded as the CSV exported from QuickBooks or Zoho, or pasted one per line.
+6. Owners and staff you add sign in the same way and land on the customer app at `/app`. They can't see the admin portal, the lab or other businesses.
+
 ## Using the lab
 
 1. Try the fictional sample first: `test-data/samples/island-produce.png`. Its correct answer is in `test-data/samples/island-produce.json`.

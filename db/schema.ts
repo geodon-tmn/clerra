@@ -1,0 +1,137 @@
+import { sql } from "drizzle-orm";
+import {
+  boolean, index, integer, jsonb, numeric, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid,
+} from "drizzle-orm/pg-core";
+
+const id = () => uuid("id").primaryKey().defaultRandom();
+const created = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
+const updated = () => timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date());
+
+export const role = pgEnum("role", ["admin", "reviewer", "owner", "staff"]);
+export const booksType = pgEnum("books_type", ["qbo", "qbd", "zoho", "csv", "xlsx"]);
+export const approvalMode = pgEnum("approval_mode", ["automatic", "client_approves"]);
+export const clientStatus = pgEnum("client_status", ["setting_up", "active", "paused"]);
+
+/** A business enrolled with Clerra (ADM-01). */
+export const clients = pgTable("clients", {
+  id: id(),
+  name: text("name").notNull(),
+  vatRegistered: boolean("vat_registered").notNull().default(true),
+  currency: text("currency").notNull().default("BBD"),
+  booksType: booksType("books_type").notNull().default("qbo"),
+  approvalMode: approvalMode("approval_mode").notNull().default("client_approves"),
+  status: clientStatus("status").notNull().default("setting_up"),
+  createdAt: created(),
+  updatedAt: updated(),
+});
+
+/** People who sign in. Reviewers and admins belong to no client (ADM-02). */
+export const users = pgTable(
+  "users",
+  {
+    id: id(),
+    clientId: uuid("client_id").references(() => clients.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    email: text("email").notNull(),
+    whatsappNumber: text("whatsapp_number"),
+    role: role("role").notNull(),
+    active: boolean("active").notNull().default(true),
+    lastSignInAt: timestamp("last_sign_in_at", { withTimezone: true }),
+    createdAt: created(),
+    updatedAt: updated(),
+  },
+  (t) => [uniqueIndex("users_email_unique").on(sql`lower(${t.email})`), index("users_client_idx").on(t.clientId)],
+);
+
+/** One-time sign-in links; only a hash of the token is stored (POR-01). */
+export const loginTokens = pgTable("login_tokens", {
+  id: id(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  tokenHash: text("token_hash").notNull().unique(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  usedAt: timestamp("used_at", { withTimezone: true }),
+  createdAt: created(),
+});
+
+export const sessions = pgTable("sessions", {
+  id: id(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  tokenHash: text("token_hash").notNull().unique(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  createdAt: created(),
+});
+
+/** The business's supplier list, names exactly as in their books (SUP-01). */
+export const suppliers = pgTable(
+  "suppliers",
+  {
+    id: id(),
+    clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    aliases: jsonb("aliases").$type<string[]>().notNull().default([]),
+    defaultAccountId: uuid("default_account_id"),
+    defaultTaxCodeId: uuid("default_tax_code_id"),
+    terms: text("terms"),
+    status: text("status", { enum: ["active", "new"] }).notNull().default("active"),
+    createdAt: created(),
+    updatedAt: updated(),
+  },
+  (t) => [uniqueIndex("suppliers_client_name_unique").on(t.clientId, t.name)],
+);
+
+/** Chart of accounts, full names exactly as in the books (SUP-04). */
+export const accounts = pgTable(
+  "accounts",
+  {
+    id: id(),
+    clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+    fullName: text("full_name").notNull(),
+    type: text("type"),
+    createdAt: created(),
+  },
+  (t) => [uniqueIndex("accounts_client_name_unique").on(t.clientId, t.fullName)],
+);
+
+/** Tax codes, names exactly as in the books (SUP-05). Rate is a fraction, e.g. 0.175. */
+export const taxCodes = pgTable(
+  "tax_codes",
+  {
+    id: id(),
+    clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    rate: numeric("rate", { precision: 6, scale: 4 }),
+    createdAt: created(),
+  },
+  (t) => [uniqueIndex("tax_codes_client_name_unique").on(t.clientId, t.name)],
+);
+
+/** Service-wide settings (ADM-05). One row. */
+export const settings = pgTable("settings", {
+  id: integer("id").primaryKey().default(1),
+  vatRate: numeric("vat_rate", { precision: 6, scale: 4 }).notNull().default("0.1750"),
+  confidenceThreshold: numeric("confidence_threshold", { precision: 4, scale: 2 }).notNull().default("0.85"),
+  duplicateWindowDays: integer("duplicate_window_days").notNull().default(3),
+  billNumberRule: text("bill_number_rule").notNull().default("date_supplier"),
+  updatedAt: updated(),
+});
+
+/** Every change, with who, when, and before and after (AUD-01). */
+export const auditLog = pgTable(
+  "audit_log",
+  {
+    id: id(),
+    clientId: uuid("client_id"),
+    userId: uuid("user_id"),
+    objectType: text("object_type").notNull(),
+    objectId: text("object_id"),
+    action: text("action").notNull(),
+    oldValue: jsonb("old_value"),
+    newValue: jsonb("new_value"),
+    at: created(),
+  },
+  (t) => [index("audit_client_idx").on(t.clientId, t.at)],
+);
+
+export type Client = typeof clients.$inferSelect;
+export type User = typeof users.$inferSelect;
+export type Role = (typeof role.enumValues)[number];

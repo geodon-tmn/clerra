@@ -1,0 +1,100 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { getDb } from "@/db";
+import { requireUser } from "@/lib/auth";
+import { addPerson, clearList, ClientInput, createClient, importList, removePerson, setClientStatus, updateClient } from "@/lib/clients";
+import { parseImport, type ImportKind } from "@/lib/imports";
+
+const back = (id: string, step: string, msg?: { ok?: string; error?: string }) => {
+  const q = new URLSearchParams({ step });
+  if (msg?.ok) q.set("ok", msg.ok);
+  if (msg?.error) q.set("error", msg.error);
+  return `/admin/businesses/${id}?${q}`;
+};
+
+function clientFromForm(f: FormData) {
+  return ClientInput.safeParse({
+    name: f.get("name"),
+    vatRegistered: f.get("vatRegistered") === "on",
+    currency: f.get("currency"),
+    booksType: f.get("booksType"),
+    approvalMode: f.get("approvalMode"),
+  });
+}
+
+export async function createBusiness(formData: FormData) {
+  const user = await requireUser(["admin"]);
+  const input = clientFromForm(formData);
+  if (!input.success) redirect(`/admin/businesses/new?error=${encodeURIComponent(input.error.issues[0].message)}`);
+  const c = await createClient(await getDb(), user, input.data);
+  redirect(back(c.id, "people", { ok: "Business created. Now add the people who'll use Clerra." }));
+}
+
+export async function saveBusiness(id: string, formData: FormData) {
+  const user = await requireUser(["admin"]);
+  const input = clientFromForm(formData);
+  if (!input.success) redirect(back(id, "details", { error: input.error.issues[0].message }));
+  await updateClient(await getDb(), user, id, input.data);
+  revalidatePath(`/admin/businesses/${id}`);
+  redirect(back(id, "details", { ok: "Saved." }));
+}
+
+export async function addBusinessPerson(id: string, formData: FormData) {
+  const user = await requireUser(["admin"]);
+  try {
+    await addPerson(await getDb(), user, id, {
+      name: String(formData.get("name") ?? ""),
+      email: String(formData.get("email") ?? ""),
+      whatsappNumber: String(formData.get("whatsappNumber") ?? ""),
+      role: formData.get("role") === "staff" ? "staff" : "owner",
+    });
+  } catch (e) {
+    const msg = e instanceof Error && "issues" in e ? (e as unknown as { issues: { message: string }[] }).issues[0].message : (e as Error).message;
+    redirect(back(id, "people", { error: msg }));
+  }
+  redirect(back(id, "people", { ok: "Added. They can sign in with that email." }));
+}
+
+export async function removeBusinessPerson(id: string, personId: string) {
+  const user = await requireUser(["admin"]);
+  await removePerson(await getDb(), user, id, personId);
+  redirect(back(id, "people", { ok: "Removed." }));
+}
+
+const STEP: Record<ImportKind, string> = { suppliers: "suppliers", accounts: "accounts", taxCodes: "tax" };
+const NOUN: Record<ImportKind, string> = { suppliers: "suppliers", accounts: "accounts", taxCodes: "tax codes" };
+
+/** Import a list from an uploaded CSV file or pasted text (SUP-01, SUP-04, SUP-05). */
+export async function importBusinessList(id: string, kind: ImportKind, formData: FormData) {
+  const user = await requireUser(["admin"]);
+  const file = formData.get("file");
+  let text = String(formData.get("text") ?? "");
+  if (file instanceof File && file.size > 0) {
+    if (file.size > 5 * 1024 * 1024) redirect(back(id, STEP[kind], { error: "That file is over 5 MB." }));
+    text = await file.text();
+  }
+  if (!text.trim()) redirect(back(id, STEP[kind], { error: "Choose a CSV file or paste the list." }));
+  const parsed = parseImport(text, kind);
+  if (parsed.rows.length === 0) redirect(back(id, STEP[kind], { error: `No ${NOUN[kind]} found. Check the file has a name column.` }));
+  const { added, kept } = await importList(await getDb(), user, id, kind, parsed.rows);
+  const extra = [kept && `${kept} already on the list`, parsed.duplicates && `${parsed.duplicates} duplicate rows skipped`].filter(Boolean).join(", ");
+  redirect(back(id, STEP[kind], { ok: `Added ${added} ${NOUN[kind]}${extra ? ` (${extra})` : ""}.` }));
+}
+
+export async function clearBusinessList(id: string, kind: ImportKind) {
+  const user = await requireUser(["admin"]);
+  await clearList(await getDb(), user, id, kind);
+  redirect(back(id, STEP[kind], { ok: `Cleared the ${NOUN[kind]}.` }));
+}
+
+export async function setBusinessStatus(id: string, status: "active" | "paused" | "setting_up") {
+  const user = await requireUser(["admin"]);
+  try {
+    await setClientStatus(await getDb(), user, id, status);
+  } catch (e) {
+    redirect(back(id, "finish", { error: (e as Error).message }));
+  }
+  redirect(back(id, "finish", { ok: status === "active" ? "Active. This business can now send documents." : status === "paused" ? "Paused." : "Moved back to setting up." }));
+}

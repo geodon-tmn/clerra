@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { userWithRole } from "@/lib/auth";
 import { providerById } from "@/lib/extract/providers";
 import { prepareFile, mimeFromName } from "@/lib/extract/prepare";
 import { runExtraction } from "@/lib/extract/run";
@@ -13,6 +14,7 @@ const MAX_BYTES = 20 * 1024 * 1024;
 
 /** Upload one file and run it through the chosen models, in parallel. */
 export async function POST(req: Request) {
+  if (!(await userWithRole(["admin", "reviewer"]))) return NextResponse.json({ error: "Sign in as Clerra staff." }, { status: 401 });
   const form = await req.formData();
   const file = form.get("file");
   const ids = String(form.get("providers") ?? "").split(",").filter(Boolean);
