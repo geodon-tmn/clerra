@@ -6,6 +6,7 @@ import { getDb } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { addPerson, clearList, ClientInput, createClient, importList, removePerson, setClientStatus, updateClient } from "@/lib/clients";
 import { parseImport, type ImportKind } from "@/lib/imports";
+import { getLead, setLeadStatus } from "@/lib/leads";
 
 const back = (id: string, step: string, msg?: { ok?: string; error?: string }) => {
   const q = new URLSearchParams({ step });
@@ -28,7 +29,22 @@ export async function createBusiness(formData: FormData) {
   const user = await requireUser(["admin"]);
   const input = clientFromForm(formData);
   if (!input.success) redirect(`/admin/businesses/new?error=${encodeURIComponent(input.error.issues[0].message)}`);
-  const c = await createClient(await getDb(), user, input.data);
+  const db = await getDb();
+  const c = await createClient(db, user, input.data);
+  const leadId = String(formData.get("leadId") ?? "");
+  const lead = leadId ? await getLead(db, user, leadId) : undefined;
+  if (lead) {
+    await setLeadStatus(db, user, lead.id, "enrolled", c.id);
+    try {
+      await addPerson(db, user, c.id, { name: lead.contactName, email: lead.email, whatsappNumber: lead.whatsappNumber ?? "", role: "owner" });
+      redirect(back(c.id, "people", { ok: `Business created and ${lead.contactName} added as owner from the sign-up request.` }));
+    } catch (e) {
+      if (e instanceof Error && e.message.startsWith("Someone with that email")) {
+        redirect(back(c.id, "people", { error: `Business created, but ${lead.email} already has a Clerra account, so add the owner by hand.` }));
+      }
+      throw e;
+    }
+  }
   redirect(back(c.id, "people", { ok: "Business created. Now add the people who'll use Clerra." }));
 }
 

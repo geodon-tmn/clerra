@@ -132,6 +132,28 @@ export const auditLog = pgTable(
   (t) => [index("audit_client_idx").on(t.clientId, t.at)],
 );
 
+export const leadStatus = pgEnum("lead_status", ["new", "contacted", "enrolled", "closed"]);
+
+/** Sign-up requests from the website (WEB-03, ADM-03). */
+export const leads = pgTable(
+  "leads",
+  {
+    id: id(),
+    businessName: text("business_name").notNull(),
+    contactName: text("contact_name").notNull(),
+    email: text("email").notNull(),
+    whatsappNumber: text("whatsapp_number"),
+    booksUsed: text("books_used").notNull(),
+    receiptsPerMonth: text("receipts_per_month").notNull(),
+    status: leadStatus("status").notNull().default("new"),
+    clientId: uuid("client_id").references(() => clients.id, { onDelete: "set null" }),
+    createdAt: created(),
+    updatedAt: updated(),
+  },
+  (t) => [index("leads_status_idx").on(t.status, t.createdAt)],
+);
+
 export type Client = typeof clients.$inferSelect;
+export type Lead = typeof leads.$inferSelect;
 export type User = typeof users.$inferSelect;
 export type Role = (typeof role.enumValues)[number];

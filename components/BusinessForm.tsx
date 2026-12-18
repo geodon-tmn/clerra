@@ -1,16 +1,16 @@
 import type { Client } from "@/db/schema";
 
 /** Business details fields, shared by enrolment and editing (ADM-01). */
-export function BusinessFields({ client }: { client?: Client }) {
+export function BusinessFields({ client, defaults }: { client?: Client; defaults?: { name?: string; booksType?: Client["booksType"] } }) {
   return (
     <>
       <label>
         Business name
-        <input name="name" required defaultValue={client?.name} autoComplete="organization" />
+        <input name="name" required defaultValue={client?.name ?? defaults?.name} autoComplete="organization" />
       </label>
       <label>
         Books they use
-        <select name="booksType" defaultValue={client?.booksType ?? "qbo"}>
+        <select name="booksType" defaultValue={client?.booksType ?? defaults?.booksType ?? "qbo"}>
           <option value="qbo">QuickBooks Online</option>
           <option value="qbd">QuickBooks Desktop</option>
           <option value="zoho">Zoho Books</option>
