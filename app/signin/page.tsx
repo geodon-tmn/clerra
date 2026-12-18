@@ -36,7 +36,7 @@ export default async function SignIn({ searchParams }: { searchParams: Promise<R
           <form action={requestLink} className="form">
             <label>
               Work email
-              <input type="email" name="email" autoComplete="email" inputMode="email" required placeholder="you@yourbusiness.com" />
+              <input type="email" name="email" autoComplete="email" inputMode="email" required placeholder="you@yourbusiness.com" data-lpignore="true" data-1p-ignore="true" />
             </label>
             <button type="submit" className="btn btn-primary btn-block">Email me a sign-in link</button>
           </form>

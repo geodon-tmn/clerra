@@ -18,7 +18,13 @@ export function SignupForm({ books, volumes }: { books: Opt; volumes: Opt }) {
   const v = state.values;
   const err = (k: string) =>
     state.errors[k] ? <span className="site-field-error" id={`${k}-err`}>{state.errors[k]}</span> : null;
-  const a = (k: string) => (state.errors[k] ? { "aria-invalid": true, "aria-describedby": `${k}-err` } : {});
+  // data-lpignore / data-1p-ignore stop password managers adding their icons inside the
+  // fields; LastPass's injected element otherwise trips React's hydration check.
+  const a = (k: string) => ({
+    "data-lpignore": "true",
+    "data-1p-ignore": "true",
+    ...(state.errors[k] ? { "aria-invalid": true, "aria-describedby": `${k}-err` } : {}),
+  });
   return (
     <form action={action} className="site-form" noValidate>
       <label>Business name<input name="businessName" autoComplete="organization" required defaultValue={v.businessName} {...a("businessName")} />{err("businessName")}</label>
@@ -37,7 +43,7 @@ export function SignupForm({ books, volumes }: { books: Opt; volumes: Opt }) {
           {volumes.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
         </select>{err("receiptsPerMonth")}
       </label>
-      <label className="site-hp" aria-hidden="true">Website<input name="website" tabIndex={-1} autoComplete="off" /></label>
+      <label className="site-hp" aria-hidden="true">Website<input name="website" tabIndex={-1} autoComplete="off" data-lpignore="true" data-1p-ignore="true" /></label>
       <button type="submit" className="site-btn" disabled={pending}>{pending ? "Sending…" : "Start free →"}</button>
     </form>
   );
