@@ -2,12 +2,14 @@ import Anthropic from "@anthropic-ai/sdk";
 import type { MessageParam, ContentBlockParam } from "@anthropic-ai/sdk/resources/messages/messages";
 import type { Provider, PreparedFile, Message } from "./types";
 import { priceFromEnv } from "./price";
+import { cleanSecret } from "./env";
 
 export function anthropicProvider(): Provider | null {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  const model = process.env.ANTHROPIC_MODEL;
+  const apiKey = cleanSecret("ANTHROPIC_API_KEY");
+  const model = cleanSecret("ANTHROPIC_MODEL");
   if (!apiKey || !model) return null;
-  const client = new Anthropic({ apiKey });
+  // Explicit key and address, so other Anthropic variables in the environment can't interfere.
+  const client = new Anthropic({ apiKey, baseURL: "https://api.anthropic.com" });
 
   return {
     id: "anthropic",

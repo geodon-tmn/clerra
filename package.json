@@ -9,7 +9,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "scorecard": "tsx scripts/scorecard.ts",
-    "share": "tsx scripts/share.ts"
+    "share": "tsx scripts/share.ts",
+    "check-keys": "tsx scripts/check-keys.ts"
   },
   "repository": {
     "type": "git",

@@ -1,10 +1,11 @@
 import { GoogleGenAI, type Content } from "@google/genai";
 import type { Provider, PreparedFile, Message } from "./types";
 import { priceFromEnv } from "./price";
+import { cleanSecret } from "./env";
 
 export function googleProvider(): Provider | null {
-  const apiKey = process.env.GEMINI_API_KEY;
-  const model = process.env.GEMINI_MODEL;
+  const apiKey = cleanSecret("GEMINI_API_KEY");
+  const model = cleanSecret("GEMINI_MODEL");
   if (!apiKey || !model) return null;
   const ai = new GoogleGenAI({ apiKey });
 
