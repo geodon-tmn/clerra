@@ -5,6 +5,7 @@ import { accounts, clients, settings, suppliers, taxCodes, users, type User } fr
 import { audit } from "./audit";
 import { canSeeClient, isStaffRole, normalizeEmail } from "./auth/core";
 import type { ImportKind, ImportRow } from "./imports";
+import { starterChart, starterTaxCodes, type StarterKind } from "./starter-chart";
 
 export class Forbidden extends Error {
   constructor() {
@@ -185,4 +186,36 @@ export async function updateSettings(db: Database, user: User, input: z.input<ty
   };
   await db.update(settings).set(next).where(eq(settings.id, 1));
   await audit(db, { userId: user.id, objectType: "settings", objectId: "1", action: "update", oldValue: before, newValue: next });
+}
+
+/**
+ * Add Clerra's starter chart of accounts for a business with no usable chart (SUP-04).
+ * Accounts already on the list are kept; new ones are marked as starter accounts.
+ */
+export async function addStarterAccounts(db: Database, user: User, clientId: string, kind: StarterKind) {
+  mustBeAdmin(user);
+  if (!(await getClient(db, user, clientId))) throw new Error("Business not found.");
+  const rows = starterChart(kind);
+  const inserted = await db
+    .insert(accounts)
+    .values(rows.map((r) => ({ clientId, fullName: r.name, type: r.type, source: "starter" as const })))
+    .onConflictDoNothing()
+    .returning({ id: accounts.id });
+  await audit(db, { userId: user.id, clientId, objectType: "accounts", action: "starter", newValue: { kind, added: inserted.length } });
+  return { added: inserted.length, kept: rows.length - inserted.length };
+}
+
+/** Add the standard VAT codes (No VAT and the standard rate from settings) (SUP-05). */
+export async function addStarterTaxCodes(db: Database, user: User, clientId: string) {
+  mustBeAdmin(user);
+  if (!(await getClient(db, user, clientId))) throw new Error("Business not found.");
+  const { vatRate } = await getSettings(db);
+  const rows = starterTaxCodes(Number(vatRate));
+  const inserted = await db
+    .insert(taxCodes)
+    .values(rows.map((r) => ({ clientId, name: r.name, rate: String(r.rate), source: "starter" as const })))
+    .onConflictDoNothing()
+    .returning({ id: taxCodes.id });
+  await audit(db, { userId: user.id, clientId, objectType: "taxCodes", action: "starter", newValue: { added: inserted.length } });
+  return { added: inserted.length, kept: rows.length - inserted.length };
 }

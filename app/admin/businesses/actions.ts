@@ -4,9 +4,10 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getDb } from "@/db";
 import { requireUser } from "@/lib/auth";
-import { addPerson, clearList, ClientInput, createClient, importList, removePerson, setClientStatus, updateClient } from "@/lib/clients";
+import { addPerson, addStarterAccounts, addStarterTaxCodes, clearList, ClientInput, createClient, importList, removePerson, setClientStatus, updateClient } from "@/lib/clients";
 import { parseImport, type ImportKind } from "@/lib/imports";
 import { getLead, setLeadStatus } from "@/lib/leads";
+import { STARTER_KINDS, type StarterKind } from "@/lib/starter-chart";
 
 const back = (id: string, step: string, msg?: { ok?: string; error?: string }) => {
   const q = new URLSearchParams({ step });
@@ -113,4 +114,18 @@ export async function setBusinessStatus(id: string, status: "active" | "paused" 
     redirect(back(id, "finish", { error: (e as Error).message }));
   }
   redirect(back(id, "finish", { ok: status === "active" ? "Active. This business can now send documents." : status === "paused" ? "Paused." : "Moved back to setting up." }));
+}
+
+export async function addStarterChart(id: string, formData: FormData) {
+  const user = await requireUser(["admin"]);
+  const kind = String(formData.get("kind")) as StarterKind;
+  if (!STARTER_KINDS.some(([k]) => k === kind)) redirect(back(id, "accounts", { error: "Choose the kind of business." }));
+  const { added, kept } = await addStarterAccounts(await getDb(), user, id, kind);
+  redirect(back(id, "accounts", { ok: `Added ${added} starter accounts${kept ? ` (${kept} already on the list)` : ""}. Agree them with the owner or bookkeeper.` }));
+}
+
+export async function addStarterVat(id: string) {
+  const user = await requireUser(["admin"]);
+  const { added } = await addStarterTaxCodes(await getDb(), user, id);
+  redirect(back(id, "tax", { ok: `Added ${added} VAT codes.` }));
 }

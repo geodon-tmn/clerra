@@ -5,8 +5,9 @@ import { BusinessFields, Notices } from "@/components/BusinessForm";
 import { requireUser } from "@/lib/auth";
 import { getClient, listImported, listPeople, readiness } from "@/lib/clients";
 import type { ImportKind } from "@/lib/imports";
+import { STARTER_KINDS } from "@/lib/starter-chart";
 import {
-  addBusinessPerson, clearBusinessList, importBusinessList, removeBusinessPerson, saveBusiness, setBusinessStatus,
+  addBusinessPerson, addStarterChart, addStarterVat, clearBusinessList, importBusinessList, removeBusinessPerson, saveBusiness, setBusinessStatus,
 } from "../actions";
 
 const STEPS = [
@@ -58,10 +59,11 @@ export default async function Business({ params, searchParams }: { params: Promi
     finish: client.status === "active",
   };
   const imp = IMPORTS[step];
-  const items =
-    step === "suppliers" ? lists.suppliers.map((s) => s.name)
-      : step === "accounts" ? lists.accounts.map((a) => (a.type ? `${a.fullName} · ${a.type}` : a.fullName))
-        : lists.taxCodes.map((t) => (t.rate === null ? t.name : `${t.name} · ${(Number(t.rate) * 100).toFixed(1)}%`));
+  const items: { label: string; starter?: boolean }[] =
+    step === "suppliers" ? lists.suppliers.map((s) => ({ label: s.name }))
+      : step === "accounts" ? lists.accounts.map((a) => ({ label: a.type ? `${a.fullName} · ${a.type}` : a.fullName, starter: a.source === "starter" }))
+        : lists.taxCodes.map((t) => ({ label: t.rate === null ? t.name : `${t.name} · ${(Number(t.rate) * 100).toFixed(1)}%`, starter: t.source === "starter" }));
+  const starterCount = items.filter((i) => i.starter).length;
 
   return (
     <>
@@ -151,7 +153,18 @@ export default async function Business({ params, searchParams }: { params: Promi
               )}
             </div>
             {items.length === 0 ? <p className="muted" style={{ margin: 0 }}>Nothing imported yet.</p> : (
-              <ul className="list preview">{items.map((n) => <li key={n}>{n}</li>)}</ul>
+              <ul className="list preview">{items.map((n) => (
+                <li key={n.label} style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
+                  <span style={{ flex: 1, minWidth: 0 }}>{n.label}</span>
+                  {n.starter && <span className="badge badge-muted" style={{ flex: "none" }}>Starter</span>}
+                </li>
+              ))}</ul>
+            )}
+            {step === "accounts" && starterCount > 0 && (
+              <div className="notice notice-warn">
+                {starterCount} {starterCount === 1 ? "account is" : "accounts are"} Clerra&rsquo;s suggestion, not from their books. Agree them with the owner or bookkeeper, and create them in the books before the first export.{" "}
+                <a href={`/admin/businesses/${id}/chart.csv`} download>Download the chart as CSV</a> to import into QuickBooks or Zoho.
+              </div>
             )}
           </section>
           {isAdmin && (
@@ -165,6 +178,26 @@ export default async function Business({ params, searchParams }: { params: Promi
               </label>
               <button type="submit" className="btn btn-primary">Import</button>
               <p className="muted small" style={{ margin: 0 }}>Names already on the list are kept as they are. Importing again only adds new ones.</p>
+            </form>
+          )}
+          {isAdmin && step === "accounts" && (
+            <form action={addStarterChart.bind(null, id)} className="card form" aria-labelledby="starter-h">
+              <h2 id="starter-h">No usable chart of accounts?</h2>
+              <p className="muted small" style={{ margin: 0 }}>Start them with Clerra&rsquo;s chart for their kind of business: the usual cost of sales and expense accounts for a small Barbados business. They&rsquo;re marked as starter accounts so everyone knows they were suggested. You can still import their own accounts later.</p>
+              <label>
+                Kind of business
+                <select name="kind" defaultValue="general">
+                  {STARTER_KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                </select>
+              </label>
+              <button type="submit" className="btn">Add the starter chart</button>
+            </form>
+          )}
+          {isAdmin && step === "tax" && items.length === 0 && (
+            <form action={addStarterVat.bind(null, id)} className="card form" aria-labelledby="vat-h">
+              <h2 id="vat-h">No tax code list?</h2>
+              <p className="muted small" style={{ margin: 0 }}>Add the two codes QuickBooks uses for Barbados VAT: &ldquo;No VAT (0%)&rdquo; and the standard rate from Settings.</p>
+              <button type="submit" className="btn">Add the standard VAT codes</button>
             </form>
           )}
         </div>
