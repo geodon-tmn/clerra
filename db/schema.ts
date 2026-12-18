@@ -87,6 +87,8 @@ export const accounts = pgTable(
     clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
     fullName: text("full_name").notNull(),
     type: text("type"),
+    /** "imported" from the business's books, or "starter": suggested by Clerra because they had none. */
+    source: text("source", { enum: ["imported", "starter"] }).notNull().default("imported"),
     createdAt: created(),
   },
   (t) => [uniqueIndex("accounts_client_name_unique").on(t.clientId, t.fullName)],
@@ -100,6 +102,7 @@ export const taxCodes = pgTable(
     clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     rate: numeric("rate", { precision: 6, scale: 4 }),
+    source: text("source", { enum: ["imported", "starter"] }).notNull().default("imported"),
     createdAt: created(),
   },
   (t) => [uniqueIndex("tax_codes_client_name_unique").on(t.clientId, t.name)],
