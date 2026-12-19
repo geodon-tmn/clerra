@@ -32,6 +32,7 @@ export default async function SignIn({ searchParams }: { searchParams: Promise<R
               {q.dev && <><br /><br /><strong>Development:</strong> email isn&rsquo;t set up yet, so the link is printed in the Replit console where the app is running.</>}
             </div>
           ) : null}
+          {q.signedout && !q.sent && <div className="notice notice-ok" role="status">You&rsquo;re signed out.</div>}
           {q.error && <div className="notice notice-error" role="alert">{ERRORS[q.error] ?? "Something went wrong. Try again."}</div>}
           <form action={requestLink} className="form">
             <label>
