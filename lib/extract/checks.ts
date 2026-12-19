@@ -74,7 +74,10 @@ export function runChecks(e: Extraction, today: Date = new Date()): Flag[] {
   // VAL-03: VAT matches the standard rate on standard-rated lines.
   if (vat !== null && vat > 0) {
     const taxable = sum(e.lines.filter((l) => l.tax_code === "VAT_17_5").map((l) => l.amount ?? 0));
-    if (taxable > 0 && !close(taxable * s.vatRate, vat, s.lineTolerance)) {
+    // VAT added on top of the prices, or already included in them.
+    const onTop = taxable * s.vatRate;
+    const included = (taxable * s.vatRate) / (1 + s.vatRate);
+    if (taxable > 0 && !close(onTop, vat, s.lineTolerance) && !close(included, vat, s.lineTolerance)) {
       flags.push({ code: "VAT_RATE", message: `VAT ${vat.toFixed(2)} isn't ${(s.vatRate * 100).toFixed(1)}% of standard-rated lines (${taxable.toFixed(2)}).` });
     }
   }

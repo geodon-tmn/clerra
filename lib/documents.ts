@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, lt, ne, sql } from "drizzle-orm";
 import type { Database } from "@/db";
 import { clients, documents, extractions, type Document, type User } from "@/db/schema";
 import { audit } from "./audit";
@@ -7,7 +7,8 @@ import { canSeeClient, isStaffRole } from "./auth/core";
 import { Forbidden, getSettings } from "./clients";
 import { prepareFile, uploadMime } from "./extract/prepare";
 import type { Provider } from "./extract/providers";
-import { runExtraction } from "./extract/run";
+import { parseExtraction } from "./extract/parse";
+import { finishExtraction, runExtraction } from "./extract/run";
 import type { Extraction } from "./extract/schema";
 import { fileStore, sha256 } from "./files";
 
@@ -163,12 +164,61 @@ const summaryOf = (e: Extraction) => ({
   lineCount: e.lines.length,
 });
 
+/** Bump when the checks or the VAT working-out change: saved readings are re-checked, without calling the model. */
+export const CHECKS_VERSION = 2;
+/** Readings tried before a document is marked "Couldn't read". */
+export const MAX_ATTEMPTS = 3;
+const NO_MODEL = "Waiting for the AI model to be set up (ANTHROPIC_API_KEY and ANTHROPIC_MODEL in Secrets).";
+
+/**
+ * Put a finished reading on its document: the summary columns, duplicate checks against earlier
+ * documents (VAL-01), and the flags. Shared by new readings and re-checks.
+ */
+async function applyReading(db: Database, doc: Document, extraction: Extraction, flags: DocFlag[]) {
+  const summary = summaryOf(extraction);
+  const { duplicateWindowDays } = await getSettings(db);
+  // Only documents sent before this one count: the later copy is the duplicate.
+  const others = await db
+    .select({ id: documents.id, supplierName: documents.supplierName, billNo: documents.billNo, docDate: documents.docDate, total: documents.total })
+    .from(documents)
+    .where(and(eq(documents.clientId, doc.clientId), ne(documents.id, doc.id), lt(documents.createdAt, doc.createdAt)));
+  const dup = findDuplicates(summary, others.map((o) => ({ ...o, total: o.total === null ? null : Number(o.total) })), duplicateWindowDays);
+  const keep = (doc.flags ?? []).filter((f) => f.code === "DUPLICATE_FILE");
+  const duplicateOf = keep.length ? doc.duplicateOf : dup.duplicateOf;
+  const patch = {
+    status: "checking" as const,
+    error: null,
+    supplierName: summary.supplierName,
+    billNo: summary.billNo,
+    docDate: summary.docDate,
+    total: money2(summary.total),
+    subtotal: money2(summary.subtotal),
+    vat: money2(summary.vat),
+    currency: summary.currency,
+    category: summary.category,
+    paymentStatus: summary.paymentStatus,
+    lineCount: summary.lineCount,
+    flags: [...keep, ...dup.flags, ...flags],
+    duplicateOf,
+    checksVersion: CHECKS_VERSION,
+  };
+  await db.update(documents).set(patch).where(eq(documents.id, doc.id));
+  return patch;
+}
+
 /**
  * Read one document with a model (NFR-07: called from the background queue, never from a
- * request). Every run is saved as a new extraction (EXT-05, AUD-02); the document keeps a summary
- * of the latest, its flags (VAL-01 to VAL-05) and moves to "checking", waiting for Clerra's review.
+ * request). Every run is saved as a new extraction (EXT-05, AUD-02); the document gets the summary
+ * of the latest and its flags (VAL-01 to VAL-05), and its entry shows in the business's table.
+ *
+ * A reading that fails is tried again in the background, up to MAX_ATTEMPTS, before the document
+ * is marked "Couldn't read". With no model set up, the document waits, without using an attempt.
  */
 export async function processDocument(db: Database, documentId: string, provider: Provider | null, today = new Date()) {
+  if (!provider) {
+    await db.update(documents).set({ status: "received", error: NO_MODEL }).where(eq(documents.id, documentId));
+    return;
+  }
   const [doc] = await db
     .update(documents)
     .set({ status: "reading", attempts: sql`${documents.attempts} + 1`, error: null })
@@ -176,9 +226,9 @@ export async function processDocument(db: Database, documentId: string, provider
     .returning();
   if (!doc) return;
   const fail = async (error: string) => {
-    await db.update(documents).set({ status: "failed", error }).where(eq(documents.id, documentId));
+    const last = doc.attempts >= MAX_ATTEMPTS;
+    await db.update(documents).set({ status: last ? "failed" : "received", error }).where(eq(documents.id, documentId));
   };
-  if (!provider) return fail("No model is configured. Set ANTHROPIC_API_KEY and ANTHROPIC_MODEL.");
 
   let prepared;
   try {
@@ -205,33 +255,28 @@ export async function processDocument(db: Database, documentId: string, provider
     ms: run.ms,
   });
   if (!run.extraction) return fail(run.error ?? "The model returned nothing usable.");
+  await applyReading(db, doc, run.extraction, run.flags);
+}
 
-  const summary = summaryOf(run.extraction);
-  const { duplicateWindowDays } = await getSettings(db);
-  const others = await db
-    .select({ id: documents.id, supplierName: documents.supplierName, billNo: documents.billNo, docDate: documents.docDate, total: documents.total })
-    .from(documents)
-    .where(and(eq(documents.clientId, doc.clientId), ne(documents.id, doc.id)));
-  const dup = findDuplicates(summary, others.map((o) => ({ ...o, total: o.total === null ? null : Number(o.total) })), duplicateWindowDays);
-  const keep = (doc.flags ?? []).filter((f) => f.code === "DUPLICATE_FILE");
-  await db
-    .update(documents)
-    .set({
-      status: "checking",
-      supplierName: summary.supplierName,
-      billNo: summary.billNo,
-      docDate: summary.docDate,
-      total: money2(summary.total),
-      subtotal: money2(summary.subtotal),
-      vat: money2(summary.vat),
-      currency: summary.currency,
-      category: summary.category,
-      paymentStatus: summary.paymentStatus,
-      lineCount: summary.lineCount,
-      flags: [...keep, ...dup.flags, ...run.flags],
-      duplicateOf: doc.duplicateOf ?? dup.duplicateOf,
-    })
-    .where(eq(documents.id, doc.id));
+/**
+ * Re-run the current checks and VAT working-out on a document's saved reading, without calling
+ * the model again. The saved model response is never changed (AUD-02).
+ */
+export async function recheckDocument(db: Database, doc: Document) {
+  const [run] = await db
+    .select({ raw: extractions.raw })
+    .from(extractions)
+    .where(and(eq(extractions.documentId, doc.id), isNotNull(extractions.result)))
+    .orderBy(desc(extractions.createdAt))
+    .limit(1);
+  const text = run?.raw?.[run.raw.length - 1];
+  const parsed = text ? parseExtraction(text) : null;
+  if (!parsed?.ok) {
+    await db.update(documents).set({ checksVersion: CHECKS_VERSION }).where(eq(documents.id, doc.id));
+    return null;
+  }
+  const { extraction, flags } = finishExtraction(parsed.data, doc.createdAt);
+  return applyReading(db, doc, extraction, flags);
 }
 
 /** Put a failed document back in the queue. Clerra staff only. */
@@ -265,7 +310,25 @@ const FIELD_NAMES: Record<string, string> = { supplier: "supplier", date: "date"
 const fieldName = (f?: string) => (f && FIELD_NAMES[f]) || "detail";
 
 export const plainFlag = (f: DocFlag) => (PLAIN[f.code] ?? (() => f.message))(f);
-export const attentionFlags = (d: Pick<Document, "flags">) => (d.flags ?? []).filter((f) => !NOTE_ONLY.has(f.code));
+const MISMATCH = new Set(["TOTAL_MISMATCH", "LINES_MISMATCH", "VAT_RATE"]);
+const MINOR_FIELDS = /^(lines\.\d+|bill_no|subtotal|vat)$/;
+
+/**
+ * Flags the owner needs to act on. Worked-out VAT is only a note. So are cautions that don't
+ * matter while the amounts add up: a line, bill number, subtotal or VAT read with lower
+ * confidence, or a handwritten receipt. Missing or unclear supplier, date or total, amounts that
+ * don't add up, duplicates and odd dates always need a look. Staff still see every flag.
+ */
+export const attentionFlags = (d: Pick<Document, "flags">) => {
+  const flags = d.flags ?? [];
+  const reconciles = !flags.some((f) => MISMATCH.has(f.code));
+  return flags.filter((f) => {
+    if (NOTE_ONLY.has(f.code)) return false;
+    if (reconciles && f.code === "HANDWRITTEN") return false;
+    if (reconciles && f.code === "LOW_CONFIDENCE" && f.field && MINOR_FIELDS.test(f.field)) return false;
+    return true;
+  });
+};
 
 export type EntryStatus = { label: string; tone: "muted" | "warn" | "ok" | "error"; reasons: string[] };
 
@@ -288,6 +351,12 @@ export type Entry = Document & { lines: EntryLine[] };
 export async function listEntries(db: Database, user: User, clientId: string, opts: { month?: string; q?: string; limit?: number } = {}): Promise<Entry[]> {
   if (!canSeeClient(user, clientId)) throw new Forbidden();
   let docs = await db.select().from(documents).where(eq(documents.clientId, clientId)).orderBy(desc(documents.createdAt)).limit(opts.limit ?? 1000);
+  // Readings checked by an older version of the checks are re-checked (oldest first, so duplicates point back in time).
+  const stale = docs.filter((d) => d.status === "checking" && d.checksVersion < CHECKS_VERSION).reverse();
+  for (const d of stale) {
+    const patch = await recheckDocument(db, d);
+    if (patch) Object.assign(d, patch);
+  }
   const ids = docs.filter((d) => d.status === "checking").map((d) => d.id);
   const latest = new Map<string, Extraction>();
   if (ids.length) {

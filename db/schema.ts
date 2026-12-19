@@ -179,6 +179,8 @@ export const documents = pgTable(
     status: docStatus("status").notNull().default("received"),
     attempts: integer("attempts").notNull().default(0),
     error: text("error"),
+    /** Which version of the checks produced `flags` (CHECKS_VERSION in lib/documents.ts). */
+    checksVersion: integer("checks_version").notNull().default(0),
     supplierName: text("supplier_name"),
     billNo: text("bill_no"),
     docDate: text("doc_date"),
