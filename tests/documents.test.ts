@@ -264,3 +264,54 @@ describe("receipts as entries (POR-04, POR-07)", () => {
     await expect(listEntries(db, otherOwner, clientId)).rejects.toBeInstanceOf(Forbidden);
   });
 });
+
+describe("deleting receipts (POR-07, AUD-02)", () => {
+  it("hides deleted receipts from the business but keeps the original and readings", async () => {
+    const { listEntries, deleteDocuments } = await import("@/lib/documents");
+    const a = await acceptUpload(db, owner, { name: "a.png", bytes: png });
+    await processDocument(db, a.id, fake(islandProduce()), today);
+    expect(await deleteDocuments(db, owner, [a.id])).toBe(1);
+    expect(await listEntries(db, owner, clientId)).toHaveLength(0);
+    expect(await listDocuments(db, owner, clientId)).toHaveLength(0);
+    expect(await getDocument(db, owner, a.id)).toBeUndefined();
+    expect(await readOriginal(db, owner, a.id)).toBeUndefined();
+    // Clerra still has everything.
+    const kept = (await getDocument(db, admin, a.id))!;
+    expect(kept.deletedAt).not.toBeNull();
+    expect(kept.deletedBy).toBe(owner.id);
+    expect((await readOriginal(db, admin, a.id))!.bytes.equals(png)).toBe(true);
+    expect(await listExtractions(db, admin, a.id)).toHaveLength(1);
+    expect((await db.select().from(auditLog)).some((x) => x.action === "delete" && x.objectId === a.id)).toBe(true);
+  });
+
+  it("lets the same file be sent again without a duplicate flag", async () => {
+    const { deleteDocuments } = await import("@/lib/documents");
+    const a = await acceptUpload(db, owner, { name: "a.png", bytes: png });
+    await deleteDocuments(db, owner, [a.id]);
+    const again = await acceptUpload(db, owner, { name: "a.png", bytes: png });
+    expect(again.flags).toEqual([]);
+  });
+
+  it("deletes several at once; staff only their own; no one else's", async () => {
+    const { deleteDocuments } = await import("@/lib/documents");
+    const staff = await addPerson(db, admin, clientId, { name: "Sam", email: "sam@bay.test", role: "staff" });
+    const byOwner = await acceptUpload(db, owner, { name: "o.png", bytes: png });
+    const byStaff = await acceptUpload(db, staff, { name: "s.png", bytes: Buffer.concat([png, Buffer.from([7])]) });
+    await expect(deleteDocuments(db, staff, [byOwner.id])).rejects.toBeInstanceOf(Forbidden);
+    await expect(deleteDocuments(db, otherOwner, [byStaff.id])).rejects.toBeInstanceOf(Forbidden);
+    await expect(deleteDocuments(db, admin, [byStaff.id])).rejects.toBeInstanceOf(Forbidden);
+    expect(await deleteDocuments(db, staff, [byStaff.id])).toBe(1);
+    const third = await acceptUpload(db, owner, { name: "t.png", bytes: Buffer.concat([png, Buffer.from([8])]) });
+    expect(await deleteDocuments(db, owner, [byOwner.id, third.id, byStaff.id])).toBe(2); // already-deleted one is skipped
+    expect(await listDocuments(db, owner, clientId)).toHaveLength(0);
+  });
+
+  it("can be restored by an admin", async () => {
+    const { deleteDocuments, restoreDocument } = await import("@/lib/documents");
+    const a = await acceptUpload(db, owner, { name: "a.png", bytes: png });
+    await deleteDocuments(db, owner, [a.id]);
+    await expect(restoreDocument(db, owner, a.id)).rejects.toBeInstanceOf(Forbidden);
+    await restoreDocument(db, admin, a.id);
+    expect(await getDocument(db, owner, a.id)).toBeDefined();
+  });
+});

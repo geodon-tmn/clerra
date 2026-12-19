@@ -41,14 +41,18 @@ export default async function BusinessDocuments({ params }: { params: Promise<{ 
             </thead>
             <tbody>
               {docs.map((d) => (
-                <tr key={d.id}>
+                <tr key={d.id} className={d.deletedAt ? "row-deleted" : undefined}>
                   <td className="nowrap">{d.createdAt.toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "America/Barbados" })}</td>
                   <td><Link href={`/admin/documents/${d.id}`}>{d.supplierName ?? d.fileName}</Link></td>
                   <td className="nowrap">{dayLabel(d.docDate) ?? "–"}</td>
                   <td className="r num nowrap">{d.total === null ? "–" : amount(Number(d.total))}</td>
                   <td>{d.flags.length ? <span title={d.flags.map((f) => f.message).join("\n")}>{d.flags.length} {d.flags.some((f) => f.code.startsWith("DUPLICATE") || f.code === "POSSIBLE_DUPLICATE") ? "incl. duplicate" : ""}</span> : "–"}</td>
                   <td>
-                    <span className={`badge ${STATUS[d.status].cls}`}>{d.status === "received" && d.attempts > 0 ? `Retrying (${d.attempts} of 3)` : STATUS[d.status].label}</span>
+                    {d.deletedAt ? (
+                      <span className="badge badge-muted">Deleted by business</span>
+                    ) : (
+                      <span className={`badge ${STATUS[d.status].cls}`}>{d.status === "received" && d.attempts > 0 ? `Retrying (${d.attempts} of 3)` : STATUS[d.status].label}</span>
+                    )}
                     {d.error && d.status !== "checking" && <div className="muted small">{d.error}</div>}
                   </td>
                 </tr>

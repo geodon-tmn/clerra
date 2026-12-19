@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Fragment, useState } from "react";
+import { deleteReceipts } from "@/app/app/receipts/actions";
 import { amount, type EntryRow } from "./format";
 
 const Clip = () => (
@@ -40,8 +42,27 @@ function Lines({ r }: { r: EntryRow }) {
  * The business's receipts as a table of entries (POR-04): what was read from each, with the
  * receipt attached. A table with expandable items on wider screens; cards on phones.
  */
-export function EntriesTable({ rows, showTotals = true }: { rows: EntryRow[]; showTotals?: boolean }) {
+export function EntriesTable({ rows, showTotals = true, selectable = false }: { rows: EntryRow[]; showTotals?: boolean; selectable?: boolean }) {
+  const router = useRouter();
   const [open, setOpen] = useState<Set<string>>(new Set());
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const pick = (id: string) => setPicked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const allPicked = rows.length > 0 && rows.every((r) => picked.has(r.id));
+  const pickAll = () => setPicked(allPicked ? new Set() : new Set(rows.map((r) => r.id)));
+  const remove = async () => {
+    const n = picked.size;
+    if (!window.confirm(`Delete ${n} ${n === 1 ? "receipt" : "receipts"}? ${n === 1 ? "It" : "They"} will be removed from your receipts and won't be exported.`)) return;
+    setBusy(true);
+    setError(null);
+    const res = await deleteReceipts([...picked]);
+    setBusy(false);
+    if (res.error) return setError(res.error);
+    setPicked(new Set());
+    router.refresh();
+  };
+  const extra = selectable ? 1 : 0;
   const toggle = (id: string) => setOpen((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const read = rows.filter((r) => r.total !== null && r.currency === "BBD");
   const sum = (k: "subtotal" | "vat" | "total") => read.reduce((t, r) => t + (r[k] ?? 0), 0);
@@ -49,11 +70,24 @@ export function EntriesTable({ rows, showTotals = true }: { rows: EntryRow[]; sh
 
   return (
     <div className="entries">
+      {selectable && picked.size > 0 && (
+        <div className="bulk-bar" role="region" aria-label="Selected receipts">
+          <span><strong>{picked.size}</strong> selected</span>
+          <button type="button" className="btn btn-danger" onClick={remove} disabled={busy}>{busy ? "Deleting…" : "Delete"}</button>
+          <button type="button" className="btn btn-quiet" onClick={() => setPicked(new Set())} disabled={busy}>Cancel</button>
+        </div>
+      )}
+      {error && <p className="notice notice-error" role="alert" style={{ margin: 12 }}>{error}</p>}
       <div className="entries-table-wrap">
         <table className="entries-table">
           <thead>
             <tr>
               <th scope="col"><span className="sr-only">Items</span></th>
+              {selectable && (
+                <th scope="col" className="pick">
+                  <input type="checkbox" checked={allPicked} onChange={pickAll} aria-label="Select all receipts" />
+                </th>
+              )}
               <th scope="col">Date</th>
               <th scope="col">Supplier</th>
               <th scope="col">Bill no.</th>
@@ -74,6 +108,11 @@ export function EntriesTable({ rows, showTotals = true }: { rows: EntryRow[]; sh
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
                     </button>
                   </td>
+                  {selectable && (
+                    <td className="pick">
+                      <input type="checkbox" checked={picked.has(r.id)} onChange={() => pick(r.id)} aria-label={`Select ${r.supplier ?? r.fileName}`} />
+                    </td>
+                  )}
                   <td className="nowrap">{r.date ?? <span className="muted">Sent {r.sent}</span>}</td>
                   <td className="supplier"><Link href={`/app/receipts/${r.id}`}>{r.supplier ?? r.fileName}</Link>{r.paid && <span className="muted small"> · {r.paid}</span>}</td>
                   <td>{r.billNo ?? ""}</td>
@@ -87,7 +126,7 @@ export function EntriesTable({ rows, showTotals = true }: { rows: EntryRow[]; sh
                 {open.has(r.id) && (
                   <tr className="entry-lines">
                     <td />
-                    <td colSpan={9} className="lines-cell">
+                    <td colSpan={9 + extra} className="lines-cell">
                       {r.status.reasons.length > 0 && <p className="reason">{r.status.reasons.join(" ")}</p>}
                       <Lines r={r} />
                     </td>
@@ -100,6 +139,7 @@ export function EntriesTable({ rows, showTotals = true }: { rows: EntryRow[]; sh
             <tfoot>
               <tr>
                 <td />
+                {selectable && <td />}
                 <th scope="row" colSpan={3}>Total of {read.length} {read.length === 1 ? "receipt" : "receipts"} (BBD){otherCurrency ? ", other currencies not included" : ""}</th>
                 <td className="col-wide" />
                 <td className="r num col-wide">{amount(sum("subtotal"))}</td>
@@ -114,7 +154,8 @@ export function EntriesTable({ rows, showTotals = true }: { rows: EntryRow[]; sh
 
       <ul className="entry-cards">
         {rows.map((r) => (
-          <li key={r.id} className="entry-card">
+          <li key={r.id} className={`entry-card${selectable ? " selectable" : ""}`}>
+            {selectable && <input type="checkbox" className="ec-pick" checked={picked.has(r.id)} onChange={() => pick(r.id)} aria-label={`Select ${r.supplier ?? r.fileName}`} />}
             <Attachment r={r} size={48} />
             <Link href={`/app/receipts/${r.id}`} className="ec-main">
               <span className="ec-title">{r.supplier ?? r.fileName}</span>

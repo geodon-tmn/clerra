@@ -1,4 +1,4 @@
-import { and, eq, lt, or, sql } from "drizzle-orm";
+import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { documents } from "@/db/schema";
 import { MAX_ATTEMPTS, processDocument } from "./documents";
@@ -68,10 +68,13 @@ export async function resumeWaiting() {
     .select({ id: documents.id })
     .from(documents)
     .where(
-      or(
+      and(
+        isNull(documents.deletedAt),
+        or(
         and(eq(documents.status, "received"), or(eq(documents.attempts, 0), lt(documents.updatedAt, sql`now() - (${documents.attempts} * interval '1 minute')`))),
         and(eq(documents.status, "reading"), lt(documents.updatedAt, new Date(now - STUCK_MS))),
         and(eq(documents.status, "failed"), lt(documents.attempts, MAX_ATTEMPTS)),
+        ),
       ),
     )
     .limit(50);

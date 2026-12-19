@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getDb } from "@/db";
 import { amount, toRow } from "@/components/app/entries";
+import { DeleteReceiptButton } from "@/components/app/DeleteReceiptButton";
 import { appContext } from "@/lib/app";
 import { listEntries } from "@/lib/documents";
 
@@ -71,6 +72,9 @@ export default async function Receipt({ params }: { params: Promise<{ id: string
           <a className="btn" href={`/api/documents/${r.id}/file?download`}>Download the receipt</a>
           <p className="muted small" style={{ margin: 0, wordBreak: "break-all" }}>{r.fileName} · sent {sent}</p>
         </section>
+      </div>
+      <div className="row-end">
+        <DeleteReceiptButton id={r.id} label={r.supplier ? `the ${r.supplier} receipt` : r.fileName} />
       </div>
     </>
   );

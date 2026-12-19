@@ -8,9 +8,9 @@ import { entryMonths, listEntries } from "@/lib/documents";
 const monthName = (m: string) => new Date(`${m}-15T12:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
 
 /** The business's receipts as a table of entries, with the receipt attached to each row (POR-04, POR-07). */
-export default async function Receipts({ searchParams }: { searchParams: Promise<{ month?: string; q?: string }> }) {
+export default async function Receipts({ searchParams }: { searchParams: Promise<{ month?: string; q?: string; deleted?: string }> }) {
   const { user, client } = await appContext();
-  const { month: m, q } = await searchParams;
+  const { month: m, q, deleted } = await searchParams;
   const month = m && /^\d{4}-\d{2}$/.test(m) ? m : undefined;
   const db = await getDb();
   const all = client ? await listEntries(db, user, client.id) : [];
@@ -41,6 +41,8 @@ export default async function Receipts({ searchParams }: { searchParams: Promise
           {(month || q) && <Link href="/app/receipts" className="btn btn-quiet">Clear</Link>}
         </form>
       )}
+      {deleted && <div className="notice notice-ok" role="status">Receipt deleted.</div>}
+      {rows.length > 0 && <p className="muted small" style={{ margin: 0 }}>Tick receipts to delete several at once.</p>}
       {attention > 0 && (
         <div className="notice notice-warn" role="status">
           {attention} {attention === 1 ? "receipt needs" : "receipts need"} a look. Open {attention === 1 ? "it" : "them"} to see why.
@@ -51,7 +53,7 @@ export default async function Receipts({ searchParams }: { searchParams: Promise
       ) : rows.length === 0 ? (
         <div className="card empty">No receipts match. <Link href="/app/receipts">Show all</Link></div>
       ) : (
-        <section className="card card-flush" aria-label="Receipts"><EntriesTable rows={rows} /></section>
+        <section className="card card-flush" aria-label="Receipts"><EntriesTable rows={rows} selectable /></section>
       )}
     </>
   );
