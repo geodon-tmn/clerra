@@ -47,20 +47,26 @@ export function EntriesTable({ rows, showTotals = true, selectable = false }: { 
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pick = (id: string) => setPicked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const allPicked = rows.length > 0 && rows.every((r) => picked.has(r.id));
   const pickAll = () => setPicked(allPicked ? new Set() : new Set(rows.map((r) => r.id)));
+  // The confirmation is part of the page, not a browser pop-up (pop-ups are blocked in some places).
   const remove = async () => {
-    const n = picked.size;
-    if (!window.confirm(`Delete ${n} ${n === 1 ? "receipt" : "receipts"}? ${n === 1 ? "It" : "They"} will be removed from your receipts and won't be exported.`)) return;
     setBusy(true);
     setError(null);
-    const res = await deleteReceipts([...picked]);
-    setBusy(false);
-    if (res.error) return setError(res.error);
-    setPicked(new Set());
-    router.refresh();
+    try {
+      const res = await deleteReceipts([...picked]);
+      if (res.error) throw new Error(res.error);
+      setPicked(new Set());
+      setAsking(false);
+      router.refresh();
+    } catch (e) {
+      setError((e as Error).message || "Couldn't delete. Try again.");
+    } finally {
+      setBusy(false);
+    }
   };
   const extra = selectable ? 1 : 0;
   const toggle = (id: string) => setOpen((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -72,9 +78,21 @@ export function EntriesTable({ rows, showTotals = true, selectable = false }: { 
     <div className="entries">
       {selectable && picked.size > 0 && (
         <div className="bulk-bar" role="region" aria-label="Selected receipts">
-          <span><strong>{picked.size}</strong> selected</span>
-          <button type="button" className="btn btn-danger" onClick={remove} disabled={busy}>{busy ? "Deleting…" : "Delete"}</button>
-          <button type="button" className="btn btn-quiet" onClick={() => setPicked(new Set())} disabled={busy}>Cancel</button>
+          {asking ? (
+            <>
+              <span>
+                Delete {picked.size} {picked.size === 1 ? "receipt" : "receipts"}? {picked.size === 1 ? "It" : "They"}&rsquo;ll be removed from your receipts and won&rsquo;t be exported.
+              </span>
+              <button type="button" className="btn btn-danger" onClick={remove} disabled={busy} autoFocus>{busy ? "Deleting…" : "Yes, delete"}</button>
+              <button type="button" className="btn btn-quiet" onClick={() => setAsking(false)} disabled={busy}>Keep</button>
+            </>
+          ) : (
+            <>
+              <span><strong>{picked.size}</strong> selected</span>
+              <button type="button" className="btn btn-danger" onClick={() => setAsking(true)}>Delete</button>
+              <button type="button" className="btn btn-quiet" onClick={() => setPicked(new Set())}>Cancel</button>
+            </>
+          )}
         </div>
       )}
       {error && <p className="notice notice-error" role="alert" style={{ margin: 12 }}>{error}</p>}

@@ -234,7 +234,10 @@ tr.row-deleted td a { color: var(--muted); }
 .btn-danger-quiet:hover { background: #fdecea; }
 .row-end { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
 .bulk-bar { display: flex; align-items: center; gap: 10px; padding: 10px 16px; background: #fff7f6; border-bottom: 1px solid #f0c6c1; }
-.bulk-bar span { margin-right: auto; }
+.bulk-bar { flex-wrap: wrap; }
+.bulk-bar span { margin-right: auto; flex: 1 1 220px; }
+.confirm-box { display: flex; flex-direction: column; gap: 10px; max-width: 420px; padding: 14px 16px; border: 1px solid #f0c6c1; border-radius: 12px; background: #fff7f6; }
+.confirm-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .entry-card.selectable { grid-template-columns: 24px 48px minmax(0, 1fr) auto; }
 .ec-pick, .pick input { width: 20px; height: 20px; accent-color: var(--evergreen); }
 .pick { width: 28px; }
