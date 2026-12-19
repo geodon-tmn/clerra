@@ -10,24 +10,45 @@ const TABS = [
   { href: "/app/account", label: "Account", icon: <><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></> },
 ];
 
-/** Bottom tabs of the customer app (mobile first). */
-export function TabBar() {
+function useActive() {
   const path = usePathname();
+  return (t: (typeof TABS)[number]) => (t.exact ? path === t.href : path.startsWith(t.href));
+}
+
+const Icon = ({ children, size = 24 }: { children: React.ReactNode; size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
+);
+
+/** Bottom tabs of the customer app on phones and small tablets. */
+export function TabBar() {
+  const isActive = useActive();
   return (
     <nav className="tabbar" aria-label="App">
       <ul>
-        {TABS.map((t) => {
-          const active = t.exact ? path === t.href : path.startsWith(t.href);
-          return (
-            <li key={t.href}>
-              <Link href={t.href} aria-current={active ? "page" : undefined}>
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{t.icon}</svg>
-                {t.label}
-              </Link>
-            </li>
-          );
-        })}
+        {TABS.map((t) => (
+          <li key={t.href}>
+            <Link href={t.href} aria-current={isActive(t) ? "page" : undefined}>
+              <Icon>{t.icon}</Icon>
+              {t.label}
+            </Link>
+          </li>
+        ))}
       </ul>
+    </nav>
+  );
+}
+
+/** The same sections as a top navigation bar on wider screens. */
+export function TopNav() {
+  const isActive = useActive();
+  return (
+    <nav className="app-topnav" aria-label="App">
+      {TABS.map((t) => (
+        <Link key={t.href} href={t.href} aria-current={isActive(t) ? "page" : undefined}>
+          <Icon size={18}>{t.icon}</Icon>
+          {t.label}
+        </Link>
+      ))}
     </nav>
   );
 }

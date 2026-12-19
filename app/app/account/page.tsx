@@ -5,7 +5,7 @@ export default async function Account() {
   return (
     <>
       <header className="app-head"><h1 className="display">Account</h1></header>
-      <section className="card">
+      <section className="card app-narrow">
         <ul className="list">
           <li><div className="muted small">Name</div>{user.name}</li>
           <li><div className="muted small">Email</div>{user.email}</li>
@@ -17,7 +17,7 @@ export default async function Account() {
           </li>
         </ul>
       </section>
-      <form action="/signout" method="post">
+      <form action="/signout" method="post" className="app-mobile-only">
         <button type="submit" className="btn btn-block">Sign out</button>
       </form>
     </>

@@ -27,6 +27,8 @@ We are proving extraction accuracy before building the app around it. The target
 
 ## Rules
 
+- Every screen works on phone, tablet and desktop. Design for the phone first, then use the extra room on wider screens (more columns, a top bar instead of bottom tabs). Check each new screen at 390px, 820px and 1440px wide.
+
 - Secrets only in Replit Secrets or a local `.env` file. Never commit keys.
 - Real receipts and answer keys stay out of git: `test-data/receipts/` and `test-data/answers/` are gitignored. Only the fictional samples in `test-data/samples/` are committed.
 - Every extraction stores the raw model response, the model name and the prompt version (EXT-05). Bump `PROMPT_VERSION` in `lib/extract/prompt.ts` whenever the prompt changes.

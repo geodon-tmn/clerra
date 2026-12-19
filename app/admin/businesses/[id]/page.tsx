@@ -90,18 +90,17 @@ export default async function Business({ params, searchParams }: { params: Promi
       <Notices ok={q.ok} error={q.error} />
 
       {step === "details" && (
-        isAdmin ? (
-          <form action={saveBusiness.bind(null, id)} className="card form" style={{ maxWidth: 560 }}>
+        <div className="cards">
+        {isAdmin ? (
+          <form action={saveBusiness.bind(null, id)} className="card form">
             <BusinessFields client={client} />
             <button type="submit" className="btn btn-primary">Save</button>
           </form>
         ) : (
           <div className="card">Only an admin can change business details.</div>
-        )
-      )}
-
-      {step === "details" && isAdmin && (
-        <section className="card form danger-zone" style={{ maxWidth: 560 }} aria-labelledby="delete-h">
+        )}
+      {isAdmin && (
+        <section className="card form danger-zone" style={{ alignSelf: "start" }} aria-labelledby="delete-h">
           <h2 id="delete-h">Delete this business</h2>
           {client.status === "active" ? (
             <p className="muted small" style={{ margin: 0 }}>This business is active. Pause it on the Finish step before you can delete it.</p>
@@ -119,6 +118,8 @@ export default async function Business({ params, searchParams }: { params: Promi
             </form>
           )}
         </section>
+      )}
+        </div>
       )}
 
       {step === "people" && (

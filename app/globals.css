@@ -124,22 +124,60 @@ body { -webkit-text-size-adjust: 100%; }
 .stat { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px; }
 .stat strong { display: block; font-family: Manrope, Inter, sans-serif; font-size: 28px; }
 .empty { text-align: center; padding: 32px 16px; color: var(--muted); }
+.app-home-grid { display: flex; flex-direction: column; gap: 16px; }
+
+/* Customer app top bar: hidden on phones (bottom tabs instead), shown from 900px */
+.app-top { display: none; }
+.app-topnav { display: flex; gap: 4px; margin-left: 24px; }
+.app-topnav a { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border-radius: 10px; color: var(--ink); text-decoration: none; font-size: 15px; font-weight: 600; }
+.app-topnav a:hover { background: #f1f4f2; }
+.app-topnav a[aria-current="page"] { background: var(--sage); color: var(--evergreen-dark); }
+.app-top-biz { font-size: 14px; color: var(--muted); padding-left: 16px; border-left: 1px solid var(--line); }
+.app-top-user { margin-left: auto; font-size: 14px; color: var(--muted); }
+
+@media (min-width: 600px) {
+  .app-main { max-width: 760px; padding-left: 24px; padding-right: 24px; }
+  .tabbar ul { max-width: 760px; }
+  .app-head h1 { font-size: 28px; }
+}
+
+@media (min-width: 900px) {
+  .app-top { display: block; background: #fff; border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 20; }
+  .app-top-inner { max-width: 1200px; margin: 0 auto; padding: 10px 32px; display: flex; align-items: center; gap: 12px; }
+  .tabbar, .app-mobile-only { display: none; }
+  .app-main { max-width: 1200px; padding: 32px 32px 64px; gap: 20px; }
+  .app-head h1 { font-size: 30px; }
+  .app-head .who { display: none; }
+  .app-home-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
+  .app-home-grid .hero-card { grid-column: span 2; padding: 28px; }
+  .app-home-grid .stats { grid-template-columns: 1fr; gap: 20px; }
+  .app-home-grid .app-month { grid-column: 1 / -1; }
+  .app-narrow { max-width: 640px; width: 100%; }
+}
 
 /* Admin portal: mobile first, wider on desktop */
 .admin { min-height: 100dvh; background: var(--porcelain); }
 .admin-bar { background: #fff; border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 10; }
-.admin-bar-inner { max-width: 1040px; margin: 0 auto; padding: 10px 16px; display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap; }
-.admin-bar nav { display: flex; gap: 4px; flex-wrap: wrap; margin-left: auto; }
+.admin-bar-inner { max-width: 1200px; margin: 0 auto; padding: 10px 16px; display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap; }
+.admin-bar nav { display: flex; gap: 4px; flex-wrap: nowrap; overflow-x: auto; width: 100%; margin: 0 -4px; -webkit-overflow-scrolling: touch; }
+.admin-bar nav > * { flex: none; }
 .admin-bar nav a { padding: 10px 12px; border-radius: 10px; color: var(--ink); text-decoration: none; font-size: 14px; font-weight: 600; min-height: 44px; display: inline-flex; align-items: center; }
 .admin-bar nav a[aria-current="page"] { background: var(--sage); color: var(--evergreen-dark); }
-.admin-main { max-width: 1040px; margin: 0 auto; padding: 20px 16px 48px; display: flex; flex-direction: column; gap: 16px; }
+.admin-main { max-width: 1200px; margin: 0 auto; padding: 20px 16px 48px; display: flex; flex-direction: column; gap: 16px; }
 .steps { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; margin: 0; list-style: none; padding-left: 0; }
 .steps a { white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: #fff; color: var(--ink); text-decoration: none; font-size: 13px; font-weight: 600; }
 .steps a[aria-current="step"] { background: var(--evergreen); border-color: var(--evergreen); color: #fff; }
 .steps .done::before { content: "✓"; color: var(--evergreen); }
 .steps a[aria-current="step"].done::before { color: #fff; }
 .cards { display: grid; gap: 12px; grid-template-columns: 1fr; }
-@media (min-width: 720px) { .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 720px) { .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; } }
 .preview { max-height: 240px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
 .preview li { padding: 8px 12px; border-top: 1px solid var(--line); font-size: 14px; }
 .preview li:first-child { border-top: 0; }
+
+/* Admin portal on wider screens (after the base rules so these win) */
+@media (min-width: 720px) {
+  .admin-bar nav { width: auto; margin: 0 0 0 auto; overflow: visible; }
+  .admin-bar-inner { padding: 10px 32px; }
+  .admin-main { padding: 28px 32px 64px; gap: 20px; }
+}

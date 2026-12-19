@@ -19,6 +19,7 @@ export default async function AppHome() {
         </div>
       )}
 
+      <div className="app-home-grid">
       <section className="hero-card" aria-labelledby="upload-h">
         <h2 id="upload-h" className="display" style={{ margin: 0, fontSize: 20 }}>Upload receipts</h2>
         <div className="sub">Photos, PDFs or spreadsheet invoices, as many as you like.</div>
@@ -30,10 +31,11 @@ export default async function AppHome() {
         <div className="stat"><strong>0</strong><span className="muted small">Questions for you</span></div>
       </div>
 
-      <section className="card" aria-labelledby="month-h">
+      <section className="card app-month" aria-labelledby="month-h">
         <h2 id="month-h">This month</h2>
         <p className="empty" style={{ margin: 0 }}>Once you send receipts, your spending by category shows here.</p>
       </section>
+      </div>
     </>
   );
 }
