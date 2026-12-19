@@ -61,7 +61,7 @@ describe("prepareFile (CAP-01)", () => {
     const bytes = readFileSync("test-data/samples/island-produce.png");
     const out = await prepareFile("island-produce.png", bytes);
     expect(out.mimeType).toBe("image/jpeg");
-    expect(out.base64.length).toBeGreaterThan(1000);
+    expect("base64" in out && out.base64.length).toBeGreaterThan(1000);
   });
 
   it("passes PDFs through and rejects unknown types", async () => {

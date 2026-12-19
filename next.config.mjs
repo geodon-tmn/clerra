@@ -28,7 +28,7 @@ const allowedOrigins = [
 
 /** @type {import("next").NextConfig} */
 const nextConfig = {
-  serverExternalPackages: ["sharp", "heic-convert", "@electric-sql/pglite", "postgres"],
+  serverExternalPackages: ["sharp", "heic-convert", "@electric-sql/pglite", "postgres", "exceljs", "@replit/object-storage"],
   experimental: {
     serverActions: { allowedOrigins },
   },

@@ -4,6 +4,7 @@ import { getDb } from "@/db";
 import { BusinessFields, Notices } from "@/components/BusinessForm";
 import { requireUser } from "@/lib/auth";
 import { getClient, listImported, listPeople, readiness } from "@/lib/clients";
+import { countDocuments } from "@/lib/documents";
 import type { ImportKind } from "@/lib/imports";
 import { STARTER_KINDS } from "@/lib/starter-chart";
 import {
@@ -49,7 +50,7 @@ export default async function Business({ params, searchParams }: { params: Promi
   if (!client) notFound();
   const isAdmin = user.role === "admin";
   const step = STEPS.some((s) => s.id === q.step) ? q.step! : "details";
-  const [people, lists, ready] = await Promise.all([listPeople(db, user, id), listImported(db, user, id), readiness(db, user, id)]);
+  const [people, lists, ready, docCount] = await Promise.all([listPeople(db, user, id), listImported(db, user, id), readiness(db, user, id), countDocuments(db, user, id)]);
   const done: Record<string, boolean> = {
     details: true,
     people: ready.owners > 0,
@@ -74,6 +75,7 @@ export default async function Business({ params, searchParams }: { params: Promi
           {client.status === "active" ? "Active" : client.status === "paused" ? "Paused" : "Setting up"}
         </span>
       </div>
+      <Link href={`/admin/businesses/${id}/documents`} className="btn" style={{ alignSelf: "flex-start" }}>Documents ({docCount})</Link>
 
       <nav aria-label="Setup steps">
         <ol className="steps">
@@ -102,7 +104,9 @@ export default async function Business({ params, searchParams }: { params: Promi
       {isAdmin && (
         <section className="card form danger-zone" style={{ alignSelf: "start" }} aria-labelledby="delete-h">
           <h2 id="delete-h">Delete this business</h2>
-          {client.status === "active" ? (
+          {docCount > 0 ? (
+            <p className="muted small" style={{ margin: 0 }}>This business has sent {docCount} {docCount === 1 ? "document" : "documents"}. Originals are always kept, so it can&rsquo;t be deleted. Pause it on the Finish step instead.</p>
+          ) : client.status === "active" ? (
             <p className="muted small" style={{ margin: 0 }}>This business is active. Pause it on the Finish step before you can delete it.</p>
           ) : (
             <form action={deleteBusiness.bind(null, id)} className="form">

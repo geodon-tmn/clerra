@@ -1,7 +1,7 @@
 import { and, asc, count, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Database } from "@/db";
-import { accounts, clients, settings, suppliers, taxCodes, users, type User } from "@/db/schema";
+import { accounts, clients, documents, settings, suppliers, taxCodes, users, type User } from "@/db/schema";
 import { audit } from "./audit";
 import { canSeeClient, isStaffRole, normalizeEmail } from "./auth/core";
 import type { ImportKind, ImportRow } from "./imports";
@@ -224,8 +224,7 @@ export async function addStarterTaxCodes(db: Database, user: User, clientId: str
  * Delete a business and everything enrolled with it: its people (and their sign-ins), suppliers,
  * accounts and tax codes (ADM-01). Admin only. An active business must be paused first, and the
  * admin must type its name to confirm. The audit log keeps a record of the deletion.
- * When documents and extractions exist (later milestones), they must be kept or archived (AUD-02)
- * before this is allowed.
+ * A business with documents can't be deleted: originals and extractions are kept (AUD-02).
  */
 export async function deleteClient(db: Database, user: User, clientId: string, confirmName: string) {
   mustBeAdmin(user);
@@ -233,6 +232,8 @@ export async function deleteClient(db: Database, user: User, clientId: string, c
   if (!c) throw new Error("Business not found.");
   if (c.status === "active") throw new Error("Pause the business before deleting it.");
   if (confirmName.trim() !== c.name.trim()) throw new Error("Type the business name exactly to confirm.");
+  const [docs] = await db.select({ n: count() }).from(documents).where(eq(documents.clientId, clientId));
+  if (docs.n > 0) throw new Error(`This business has ${docs.n} ${docs.n === 1 ? "document" : "documents"}. Originals are kept, so it can't be deleted: pause it instead.`);
   const people = await db.select({ name: users.name, email: users.email, role: users.role }).from(users).where(eq(users.clientId, clientId));
   await db.delete(clients).where(eq(clients.id, clientId));
   await audit(db, { userId: user.id, clientId, objectType: "client", objectId: clientId, action: "delete", oldValue: { ...c, people } });

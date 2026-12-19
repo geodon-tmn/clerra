@@ -2,7 +2,8 @@
  * The extraction prompt. Bump PROMPT_VERSION on every change so each
  * extraction can be traced to the prompt that produced it (EXT-05).
  */
-export const PROMPT_VERSION = "v2";
+/** v3: adds SHEET_PROMPT for spreadsheet invoices sent as text (CAP-07). Image and PDF prompts unchanged. */
+export const PROMPT_VERSION = "v3";
 
 export const SYSTEM_PROMPT = `You read receipts, supplier bills and invoices for small businesses in Barbados and return their contents as JSON for bookkeeping.
 
@@ -45,6 +46,12 @@ JSON shape:
 }`;
 
 export const USER_PROMPT = "Extract this document as JSON following the rules.";
+
+/** For a spreadsheet invoice (CSV or Excel), sent as text instead of an image (CAP-07). */
+export const SHEET_PROMPT =
+  "This document is a spreadsheet invoice or bill, given as text with one line per row and cells separated by commas. " +
+  "Work out which columns hold the supplier, bill number, date, item, quantity, amount and VAT, then extract it as JSON following the rules. " +
+  "It is typed, not handwritten: set handwritten to false. If it holds several invoices, extract the first and say so in notes.";
 
 export const RETRY_PROMPT = (error: string) =>
   `Your previous answer was not valid for the required JSON shape: ${error}\nReturn the corrected JSON object only.`;

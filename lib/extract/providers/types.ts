@@ -1,9 +1,10 @@
 /** A document ready to send to a model: images are JPEG/PNG/WebP, or a PDF. */
-export type PreparedFile = {
-  name: string;
-  mimeType: "image/jpeg" | "image/png" | "image/webp" | "application/pdf";
-  base64: string;
-};
+export type PreparedFile =
+  | { name: string; mimeType: "image/jpeg" | "image/png" | "image/webp" | "application/pdf"; base64: string }
+  /** A spreadsheet invoice turned into text (CAP-07). */
+  | { name: string; mimeType: "text/plain"; text: string };
+
+export const isTextFile = (f: PreparedFile): f is Extract<PreparedFile, { mimeType: "text/plain" }> => f.mimeType === "text/plain";
 
 export type Message = { role: "user" | "assistant"; text: string };
 

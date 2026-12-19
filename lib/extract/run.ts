@@ -1,6 +1,7 @@
 import type { Provider } from "./providers/types";
 import type { PreparedFile, Message } from "./providers/types";
-import { SYSTEM_PROMPT, USER_PROMPT, RETRY_PROMPT, PROMPT_VERSION } from "./prompt";
+import { SYSTEM_PROMPT, USER_PROMPT, SHEET_PROMPT, RETRY_PROMPT, PROMPT_VERSION } from "./prompt";
+import { isTextFile } from "./providers/types";
 import { parseExtraction } from "./parse";
 import { runChecks, type Flag } from "./checks";
 import { inferVat, type Inference } from "./infer";
@@ -26,9 +27,9 @@ export type RunResult = {
 };
 
 /** Run one document through one model, retrying once on invalid output (EXT-03). */
-export async function runExtraction(provider: Provider, file: PreparedFile): Promise<RunResult> {
+export async function runExtraction(provider: Provider, file: PreparedFile, today: Date = new Date()): Promise<RunResult> {
   const started = Date.now();
-  const turns: Message[] = [{ role: "user", text: USER_PROMPT }];
+  const turns: Message[] = [{ role: "user", text: isTextFile(file) ? SHEET_PROMPT : USER_PROMPT }];
   const raw: string[] = [];
   let inputTokens = 0;
   let outputTokens = 0;
@@ -74,7 +75,7 @@ export async function runExtraction(provider: Provider, file: PreparedFile): Pro
       ? [
           ...inferred.map((i): Flag => ({ code: "VAT_INFERRED", field: i.field, message: i.message })),
           // A worked-out value already has its own flag; don't also call it "read with low confidence".
-          ...runChecks(extraction).filter((f) => !(f.code === "LOW_CONFIDENCE" && inferred.some((i) => i.field === f.field))),
+          ...runChecks(extraction, today).filter((f) => !(f.code === "LOW_CONFIDENCE" && inferred.some((i) => i.field === f.field))),
         ]
       : [],
   };

@@ -40,6 +40,13 @@ To check your keys, run `npm run check-keys` in the Shell. It makes one tiny req
 - The sign-up form saves each request under **Admin → Sign-ups** and emails `ADMIN_EMAIL` (or prints the alert in the Console until email is set up). From a request, **Enrol this business** fills in the business and adds the contact as owner.
 - Set `WHATSAPP_NUMBER` (with country code) in Secrets to show the WhatsApp chat button.
 
+## Uploads (milestone 3, first part)
+
+- Owners and staff send receipts from **Home** in the customer app: drag and drop on a computer, or the camera and file picker on a phone. Several files at once, up to 20 MB each: photos (JPG, PNG, HEIC), PDFs, and CSV or Excel (.xlsx) invoices.
+- Each original is stored unchanged with its SHA-256. Each document is read in the background by the model in `EXTRACTION_PROVIDER` (default: Anthropic), every run is saved, and the checks and duplicate flags are applied. Staff see documents under **Admin → Businesses → Documents**.
+- **Where files are stored:** without `OBJECT_STORAGE_BUCKET_ID` they go to `data/files` on the server's disk, which is fine for testing. Before real clients, create a bucket in Replit's **Object Storage** tool and put its ID in Secrets as `OBJECT_STORAGE_BUCKET_ID`.
+- Old `.xls` spreadsheets need saving as `.xlsx` first.
+
 ## Using the lab
 
 1. Try the fictional sample first: `test-data/samples/island-produce.png`. Its correct answer is in `test-data/samples/island-produce.json`.

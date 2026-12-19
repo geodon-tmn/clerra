@@ -1,0 +1,59 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { getDb } from "@/db";
+import { dayLabel, money } from "@/components/app/DocList";
+import { requireUser } from "@/lib/auth";
+import { getClient } from "@/lib/clients";
+import { listDocuments } from "@/lib/documents";
+import { queueSize, resumeWaiting } from "@/lib/jobs";
+
+const STATUS: Record<string, { label: string; cls: string }> = {
+  received: { label: "Waiting", cls: "badge-muted" },
+  reading: { label: "Reading", cls: "badge-muted" },
+  checking: { label: "To check", cls: "badge-warn" },
+  failed: { label: "Failed", cls: "badge-error" },
+};
+
+/** A business's documents for Clerra staff: status, what was read, flags. */
+export default async function BusinessDocuments({ params }: { params: Promise<{ id: string }> }) {
+  const user = await requireUser(["admin", "reviewer"]);
+  const { id } = await params;
+  const db = await getDb();
+  const client = await getClient(db, user, id).catch(() => null);
+  if (!client) notFound();
+  await resumeWaiting();
+  const docs = await listDocuments(db, user, id, 500);
+  const q = queueSize();
+  return (
+    <>
+      <Link href={`/admin/businesses/${id}`} className="small">← {client.name}</Link>
+      <div className="row-between">
+        <h1 className="display" style={{ margin: 0, fontSize: 28 }}>Documents</h1>
+        <span className="muted small">{q.running + q.waiting > 0 ? `${q.running} reading, ${q.waiting} waiting` : "Queue empty"}</span>
+      </div>
+      {docs.length === 0 ? (
+        <div className="card empty">Nothing sent yet.</div>
+      ) : (
+        <div className="card table-wrap">
+          <table className="data">
+            <thead>
+              <tr><th scope="col">Sent</th><th scope="col">Supplier or file</th><th scope="col">Date</th><th scope="col" className="r">Total</th><th scope="col">Flags</th><th scope="col">Status</th></tr>
+            </thead>
+            <tbody>
+              {docs.map((d) => (
+                <tr key={d.id}>
+                  <td className="nowrap">{d.createdAt.toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "America/Barbados" })}</td>
+                  <td><Link href={`/admin/documents/${d.id}`}>{d.supplierName ?? d.fileName}</Link></td>
+                  <td className="nowrap">{dayLabel(d.docDate) ?? "–"}</td>
+                  <td className="r num nowrap">{money(d) ?? "–"}</td>
+                  <td>{d.flags.length ? <span title={d.flags.map((f) => f.message).join("\n")}>{d.flags.length} {d.flags.some((f) => f.code.startsWith("DUPLICATE") || f.code === "POSSIBLE_DUPLICATE") ? "incl. duplicate" : ""}</span> : "–"}</td>
+                  <td><span className={`badge ${STATUS[d.status].cls}`}>{STATUS[d.status].label}</span></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
+  );
+}

@@ -156,7 +156,68 @@ export const leads = pgTable(
   (t) => [index("leads_status_idx").on(t.status, t.createdAt)],
 );
 
+export const docStatus = pgEnum("doc_status", ["received", "reading", "checking", "failed"]);
+
+/**
+ * A receipt, bill or invoice a business sent (CAP-04, CAP-05). The original file is stored
+ * unchanged under storageKey, with its SHA-256. The summary columns copy the latest extraction,
+ * for lists, search and duplicate checks.
+ */
+export const documents = pgTable(
+  "documents",
+  {
+    id: id(),
+    clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "restrict" }),
+    uploadedBy: uuid("uploaded_by").references(() => users.id, { onDelete: "set null" }),
+    channel: text("channel", { enum: ["upload", "whatsapp", "email"] }).notNull().default("upload"),
+    fileName: text("file_name").notNull(),
+    mimeType: text("mime_type").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    sha256: text("sha256").notNull(),
+    storageKey: text("storage_key").notNull().unique(),
+    status: docStatus("status").notNull().default("received"),
+    attempts: integer("attempts").notNull().default(0),
+    error: text("error"),
+    supplierName: text("supplier_name"),
+    billNo: text("bill_no"),
+    docDate: text("doc_date"),
+    total: numeric("total", { precision: 12, scale: 2 }),
+    currency: text("currency"),
+    flags: jsonb("flags").$type<{ code: string; message: string; field?: string }[]>().notNull().default([]),
+    duplicateOf: uuid("duplicate_of"),
+    createdAt: created(),
+    updatedAt: updated(),
+  },
+  (t) => [index("documents_client_idx").on(t.clientId, t.createdAt), index("documents_hash_idx").on(t.clientId, t.sha256), index("documents_status_idx").on(t.status)],
+);
+
+/** Every model run on a document, never changed or deleted (EXT-05, AUD-02, NFR-11). */
+export const extractions = pgTable(
+  "extractions",
+  {
+    id: id(),
+    documentId: uuid("document_id").notNull().references(() => documents.id, { onDelete: "restrict" }),
+    clientId: uuid("client_id").notNull(),
+    provider: text("provider").notNull(),
+    model: text("model").notNull(),
+    promptVersion: text("prompt_version").notNull(),
+    raw: jsonb("raw").$type<string[]>().notNull(),
+    result: jsonb("result"),
+    inferred: jsonb("inferred").notNull().default([]),
+    flags: jsonb("flags").notNull().default([]),
+    error: text("error"),
+    inputTokens: integer("input_tokens").notNull().default(0),
+    outputTokens: integer("output_tokens").notNull().default(0),
+    costUsd: numeric("cost_usd", { precision: 10, scale: 6 }),
+    ms: integer("ms").notNull().default(0),
+    createdAt: created(),
+  },
+  (t) => [index("extractions_doc_idx").on(t.documentId, t.createdAt)],
+);
+
 export type Client = typeof clients.$inferSelect;
+export type Document = typeof documents.$inferSelect;
+export type ExtractionRow = typeof extractions.$inferSelect;
 export type Lead = typeof leads.$inferSelect;
 export type User = typeof users.$inferSelect;
 export type Role = (typeof role.enumValues)[number];
