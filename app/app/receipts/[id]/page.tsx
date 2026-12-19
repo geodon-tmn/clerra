@@ -1,78 +1,75 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getDb } from "@/db";
-import { dayLabel, money } from "@/components/app/DocList";
+import { amount, toRow } from "@/components/app/entries";
 import { appContext } from "@/lib/app";
-import { getDocument, STATUS_WORDS } from "@/lib/documents";
+import { listEntries } from "@/lib/documents";
 
-const STATUS_TEXT: Record<string, string> = {
-  received: "We've got it. It will be read in a moment.",
-  reading: "We're reading it now.",
-  checking: "We've read it. Our team is checking every line before it goes into your next export.",
-  failed: "We couldn't read this one automatically. Our team will look at it, and ask you if anything's unclear.",
-};
-
-/** One document: the original and where it's up to (POR-07). */
+/** One entry: what was read, its items, and the receipt attached (POR-04, POR-07). */
 export default async function Receipt({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { user } = await appContext();
-  if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
-  const doc = await getDocument(await getDb(), user, id);
-  if (!doc) notFound();
-  const s = STATUS_WORDS[doc.status];
-  const isImage = doc.mimeType.startsWith("image/");
-  const isPdf = doc.mimeType === "application/pdf";
-  const sent = doc.createdAt.toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "America/Barbados" });
+  const { user, client } = await appContext();
+  if (!/^[0-9a-f-]{36}$/i.test(id) || !client) notFound();
+  const entry = (await listEntries(await getDb(), user, client.id)).find((e) => e.id === id);
+  if (!entry) notFound();
+  const r = toRow(entry);
+  const isPdf = entry.mimeType === "application/pdf";
+  const sent = entry.createdAt.toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "America/Barbados" });
+  const cur = r.currency !== "BBD" ? `${r.currency} ` : "BBD ";
 
   return (
     <>
       <Link href="/app/receipts" className="small">← Receipts</Link>
-      <header className="app-head">
-        <h1 className="display" style={{ wordBreak: "break-word" }}>{doc.supplierName ?? doc.fileName}</h1>
+      <header className="app-head row-between">
+        <h1 className="display" style={{ wordBreak: "break-word" }}>{r.supplier ?? r.fileName}</h1>
+        <span className={`badge badge-${r.status.tone}`}>{r.status.label}</span>
       </header>
-      <div className="doc-detail">
-        <section className="card doc-view" aria-label="Original document">
-          {isImage ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={`/api/documents/${doc.id}/preview?w=1200`} alt={`Original: ${doc.fileName}`} />
-          ) : isPdf ? (
-            <object data={`/api/documents/${doc.id}/file`} type="application/pdf" aria-label={doc.fileName}>
-              <p className="muted">This PDF can&rsquo;t be shown here. <a href={`/api/documents/${doc.id}/file`}>Open it</a>.</p>
-            </object>
-          ) : (
-            <div className="empty">Spreadsheet invoice: {doc.fileName}</div>
-          )}
-          <a className="btn" href={`/api/documents/${doc.id}/file?download`}>Download the original</a>
-        </section>
+      {r.status.reasons.length > 0 && (
+        <div className={`notice ${r.status.tone === "error" ? "notice-error" : "notice-warn"}`} role="status">
+          <ul className="reasons">{r.status.reasons.map((t) => <li key={t}>{t}</li>)}</ul>
+          {r.duplicateOf && <Link href={`/app/receipts/${r.duplicateOf}`}>See the earlier receipt</Link>}
+        </div>
+      )}
+      {r.status.label === "Reading…" && <div className="notice" role="status">Reading this receipt. It fills in here in a moment.</div>}
 
-        <section className="card stack" aria-labelledby="status-h">
-          <div className="row-between">
-            <h2 id="status-h" style={{ margin: 0 }}>Status</h2>
-            <span className={`badge badge-${s.tone}`}>{s.label}</span>
-          </div>
-          <p style={{ margin: 0 }}>{STATUS_TEXT[doc.status]}</p>
-          {doc.duplicateOf && (
-            <div className="notice notice-warn">
-              This looks like a document you sent before. We&rsquo;ll check, so it isn&rsquo;t counted twice.{" "}
-              <Link href={`/app/receipts/${doc.duplicateOf}`}>See the earlier one</Link>
-            </div>
-          )}
-          {doc.status === "checking" && (
+      <div className="doc-detail">
+        <section className="card stack" aria-labelledby="entry-h">
+          <h2 id="entry-h" style={{ margin: 0 }}>Entry</h2>
+          <dl className="facts">
+            <div><dt>Supplier</dt><dd>{r.supplier ?? "–"}</dd></div>
+            <div><dt>Date</dt><dd>{r.date ?? "–"}</dd></div>
+            <div><dt>Bill number</dt><dd>{r.billNo ?? "–"}</dd></div>
+            <div><dt>Category</dt><dd>{r.category ?? "–"}</dd></div>
+            <div><dt>Paid or unpaid</dt><dd>{r.paid ?? "–"}</dd></div>
+            <div><dt>Subtotal</dt><dd className="num">{r.subtotal !== null ? cur + amount(r.subtotal) : "–"}</dd></div>
+            <div><dt>VAT</dt><dd className="num">{r.vat !== null ? cur + amount(r.vat) : "–"}</dd></div>
+            <div className="facts-total"><dt>Total</dt><dd className="num">{r.total !== null ? cur + amount(r.total) : "–"}</dd></div>
+          </dl>
+          {r.lines.length > 0 && (
             <>
-              <h3 style={{ margin: 0 }}>What we read</h3>
-              <dl className="facts">
-                <div><dt>Supplier</dt><dd>{doc.supplierName ?? "Not found"}</dd></div>
-                <div><dt>Date</dt><dd>{dayLabel(doc.docDate) ?? "Not found"}</dd></div>
-                <div><dt>Bill number</dt><dd>{doc.billNo ?? "None printed"}</dd></div>
-                <div><dt>Total</dt><dd className="num">{money(doc) ?? "Not found"}</dd></div>
-              </dl>
-              <p className="muted small" style={{ margin: 0 }}>Our team checks these and every line before anything is exported.</p>
+              <h3 style={{ margin: 0 }}>Items</h3>
+              <table className="lines">
+                <thead><tr><th scope="col">Item</th><th scope="col" className="r">Qty</th><th scope="col" className="r">Amount</th></tr></thead>
+                <tbody>{r.lines.map((l, i) => <tr key={i}><td>{l.description}</td><td className="r num">{l.quantity ?? ""}</td><td className="r num">{amount(l.amount)}</td></tr>)}</tbody>
+              </table>
             </>
           )}
-          <dl className="facts">
-            <div><dt>File</dt><dd style={{ wordBreak: "break-all" }}>{doc.fileName}</dd></div>
-            <div><dt>Sent</dt><dd>{sent}</dd></div>
-          </dl>
+        </section>
+
+        <section className="card doc-view" aria-labelledby="att-h">
+          <h2 id="att-h" style={{ margin: 0 }}>Receipt</h2>
+          {r.isImage ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={`/api/documents/${r.id}/preview?w=1200`} alt={`Receipt: ${r.fileName}`} />
+          ) : isPdf ? (
+            <object data={`/api/documents/${r.id}/file`} type="application/pdf" aria-label={r.fileName}>
+              <p className="muted">This PDF can&rsquo;t be shown here. <a href={`/api/documents/${r.id}/file`}>Open it</a>.</p>
+            </object>
+          ) : (
+            <div className="empty">Spreadsheet: {r.fileName}</div>
+          )}
+          <a className="btn" href={`/api/documents/${r.id}/file?download`}>Download the receipt</a>
+          <p className="muted small" style={{ margin: 0, wordBreak: "break-all" }}>{r.fileName} · sent {sent}</p>
         </section>
       </div>
     </>

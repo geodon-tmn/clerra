@@ -182,3 +182,44 @@ describe("deleting a business with documents (AUD-02)", () => {
     expect(await db.select().from(documents)).toHaveLength(1);
   });
 });
+
+describe("receipts as entries (POR-04, POR-07)", () => {
+  it("shows a read receipt straight away as Ready, with its lines", async () => {
+    const { listEntries, entryStatus } = await import("@/lib/documents");
+    const doc = await acceptUpload(db, owner, { name: "a.png", bytes: png });
+    expect(entryStatus(doc).label).toBe("Reading…");
+    const clean = { ...islandProduce(), date: { value: "2026-11-25", confidence: 0.99 } };
+    await processDocument(db, doc.id, fake(clean), today);
+    const [e] = await listEntries(db, owner, clientId);
+    expect(entryStatus(e)).toEqual({ label: "Ready", tone: "ok", reasons: [] });
+    expect(e.subtotal).toBe("40.00");
+    expect(e.vat).toBe("7.00");
+    expect(e.category).toBe("Food and beverage cost");
+    expect(e.lines.map((l) => l.description)).toEqual(["Tomatoes 3 lb", "Onions 2 lb"]);
+  });
+
+  it("says in plain words why a receipt needs a look", async () => {
+    const { entryStatus } = await import("@/lib/documents");
+    const s = entryStatus({ status: "checking", flags: [{ code: "LOW_CONFIDENCE", field: "total", message: "x" }, { code: "VAT_INFERRED", message: "y" }, { code: "DUPLICATE_FILE", message: "z" }] });
+    expect(s.label).toBe("Needs a look");
+    expect(s.reasons).toEqual(["The total was hard to read.", "You sent this exact file before."]);
+    expect(entryStatus({ status: "checking", flags: [{ code: "VAT_INFERRED", message: "y" }] }).label).toBe("Ready");
+    expect(entryStatus({ status: "failed", flags: [] }).label).toBe("Couldn't read");
+  });
+
+  it("fills in entries read before the table existed, and filters by month and search", async () => {
+    const { listEntries } = await import("@/lib/documents");
+    const a = await acceptUpload(db, owner, { name: "a.png", bytes: png });
+    await processDocument(db, a.id, fake(islandProduce()), today);
+    await db.update(documents).set({ subtotal: null, vat: null, category: null, lineCount: null });
+    const [e] = await listEntries(db, owner, clientId);
+    expect(e.subtotal).toBe("40.00");
+    expect(e.lineCount).toBe(2);
+    expect(await listEntries(db, owner, clientId, { month: "2026-11" })).toHaveLength(1);
+    expect(await listEntries(db, owner, clientId, { month: "2026-10" })).toHaveLength(0);
+    expect(await listEntries(db, owner, clientId, { q: "island" })).toHaveLength(1);
+    expect(await listEntries(db, owner, clientId, { q: "47" })).toHaveLength(1);
+    expect(await listEntries(db, owner, clientId, { q: "hardware" })).toHaveLength(0);
+    await expect(listEntries(db, otherOwner, clientId)).rejects.toBeInstanceOf(Forbidden);
+  });
+});

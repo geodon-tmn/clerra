@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { getDb } from "@/db";
-import { DocList } from "@/components/app/DocList";
+import { EntriesTable } from "@/components/app/EntriesTable";
+import { amount, toRow } from "@/components/app/entries";
 import { Uploader } from "@/components/app/Uploader";
 import { appContext, greeting } from "@/lib/app";
-import { listDocuments } from "@/lib/documents";
+import { listEntries } from "@/lib/documents";
 import { resumeWaiting } from "@/lib/jobs";
 
 export default async function AppHome() {
@@ -11,12 +12,12 @@ export default async function AppHome() {
   const paused = client?.status === "paused";
   const settingUp = client?.status === "setting_up";
   void resumeWaiting().catch(() => {});
-  const docs = client ? await listDocuments(await getDb(), user, client.id, 200) : [];
-  const checking = docs.filter((d) => d.status === "checking" || d.status === "reading" || d.status === "received").length;
-  const monthStart = new Date();
-  monthStart.setUTCDate(1);
-  monthStart.setUTCHours(4, 0, 0, 0); // midnight in Barbados
-  const thisMonth = docs.filter((d) => d.createdAt >= monthStart).length;
+  const rows = client ? (await listEntries(await getDb(), user, client.id)).map(toRow) : [];
+  const month = new Date().toLocaleDateString("en-CA", { timeZone: "America/Barbados" }).slice(0, 7);
+  const [y, mo] = month.split("-");
+  const thisMonth = rows.filter((r) => (r.date ? `${r.date.slice(6)}-${r.date.slice(3, 5)}` === `${y}-${mo}` : false));
+  const spent = thisMonth.filter((r) => r.currency === "BBD").reduce((t, r) => t + (r.total ?? 0), 0);
+  const attention = rows.filter((r) => r.status.label === "Needs a look").length;
 
   return (
     <>
@@ -37,28 +38,27 @@ export default async function AppHome() {
         <section className="hero-card" aria-labelledby="upload-h">
           <div>
             <h2 id="upload-h" className="display" style={{ margin: 0, fontSize: 20 }}>Send receipts</h2>
-            <div className="sub">Receipts, supplier bills and invoices. Send as many as you like.</div>
+            <div className="sub">Receipts, supplier bills and invoices. Each one is read and added to your receipts.</div>
           </div>
           <Uploader disabled={paused || settingUp} />
         </section>
 
         <div className="stats">
-          <div className="stat"><strong>{checking}</strong><span className="muted small">Being checked</span></div>
-          <div className="stat"><strong>0</strong><span className="muted small">Ready to approve</span></div>
-          <div className="stat"><strong>0</strong><span className="muted small">Questions for you</span></div>
+          <div className="stat"><strong>{thisMonth.length}</strong><span className="muted small">Receipts this month</span></div>
+          <div className="stat"><strong className="num">{amount(spent)}</strong><span className="muted small">Spent this month (BBD)</span></div>
+          <Link href="/app/receipts" className="stat stat-link"><strong>{attention}</strong><span className="muted small">{attention === 1 ? "Needs a look" : "Need a look"}</span></Link>
         </div>
 
-        <section className="card app-month" aria-labelledby="recent-h">
-          <div className="row-between">
-            <h2 id="recent-h" style={{ margin: 0 }}>Recent</h2>
-            {docs.length > 0 && <Link href="/app/receipts" className="small">See all {docs.length}</Link>}
+        <section className="card app-month card-flush" aria-labelledby="recent-h">
+          <div className="row-between card-pad">
+            <h2 id="recent-h" style={{ margin: 0 }}>Recent receipts</h2>
+            {rows.length > 0 && <Link href="/app/receipts" className="small">See all {rows.length}</Link>}
           </div>
-          {docs.length === 0 ? (
-            <p className="empty" style={{ margin: 0 }}>Nothing sent yet. Your receipts show here once you send them.</p>
+          {rows.length === 0 ? (
+            <p className="empty" style={{ margin: 0 }}>Nothing yet. Each receipt you send appears here with what was read from it.</p>
           ) : (
-            <DocList docs={docs.slice(0, 5)} />
+            <EntriesTable rows={rows.slice(0, 5)} showTotals={false} />
           )}
-          {thisMonth > 0 && <p className="muted small" style={{ margin: 0 }}>{thisMonth} sent this month.</p>}
         </section>
       </div>
     </>

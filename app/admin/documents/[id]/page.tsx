@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getDb } from "@/db";
 import { Notices } from "@/components/BusinessForm";
-import { dayLabel, money } from "@/components/app/DocList";
+import { amount, dayLabel } from "@/components/app/entries";
 import { requireUser } from "@/lib/auth";
 import { getClient } from "@/lib/clients";
 import { getDocument, listExtractions } from "@/lib/documents";
@@ -68,7 +68,7 @@ export default async function AdminDocument({ params, searchParams }: { params: 
                 <div><dt>Bill number</dt><dd>{e.bill_no.value ?? "–"}</dd></div>
                 <div><dt>Subtotal</dt><dd className="num">{e.subtotal.value?.toFixed(2) ?? "–"}</dd></div>
                 <div><dt>VAT</dt><dd className="num">{e.vat.value?.toFixed(2) ?? "–"}</dd></div>
-                <div><dt>Total</dt><dd className="num">{money(doc) ?? "–"}</dd></div>
+                <div><dt>Total</dt><dd className="num">{doc.total === null ? "–" : `${doc.currency ?? "BBD"} ${amount(Number(doc.total))}`}</dd></div>
                 <div><dt>Paid or unpaid</dt><dd>{e.payment_status.value ?? "–"}</dd></div>
               </dl>
               {e.lines.length > 0 && (
@@ -84,7 +84,7 @@ export default async function AdminDocument({ params, searchParams }: { params: 
                 </div>
               )}
               {e.notes && <p className="muted small" style={{ margin: 0 }}>Note from the model: {e.notes}</p>}
-              <p className="muted small" style={{ margin: 0 }}>The review console (next milestone) is where these are corrected and approved.</p>
+              <p className="muted small" style={{ margin: 0 }}>This entry already shows in the business&rsquo;s receipts table. Correcting entries comes with the review console.</p>
             </section>
           ) : (
             <section className="card"><p className="muted" style={{ margin: 0 }}>{doc.status === "failed" ? "Nothing usable was read." : "Not read yet."}</p></section>

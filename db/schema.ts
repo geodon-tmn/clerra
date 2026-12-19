@@ -156,6 +156,7 @@ export const leads = pgTable(
   (t) => [index("leads_status_idx").on(t.status, t.createdAt)],
 );
 
+/** received → reading → checking (read: the entry is in the business's table) or failed. */
 export const docStatus = pgEnum("doc_status", ["received", "reading", "checking", "failed"]);
 
 /**
@@ -181,8 +182,13 @@ export const documents = pgTable(
     supplierName: text("supplier_name"),
     billNo: text("bill_no"),
     docDate: text("doc_date"),
+    subtotal: numeric("subtotal", { precision: 12, scale: 2 }),
+    vat: numeric("vat", { precision: 12, scale: 2 }),
     total: numeric("total", { precision: 12, scale: 2 }),
     currency: text("currency"),
+    category: text("category"),
+    paymentStatus: text("payment_status"),
+    lineCount: integer("line_count"),
     flags: jsonb("flags").$type<{ code: string; message: string; field?: string }[]>().notNull().default([]),
     duplicateOf: uuid("duplicate_of"),
     createdAt: created(),
