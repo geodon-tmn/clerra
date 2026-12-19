@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, ne, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import type { Database } from "@/db";
 import { clients, documents, extractions, type Document, type User } from "@/db/schema";
 import { audit } from "./audit";
@@ -111,6 +111,8 @@ export async function listExtractions(db: Database, user: User, documentId: stri
 
 type Summary = { supplierName: string | null; billNo: string | null; docDate: string | null; total: number | null };
 
+const money2 = (n: number | null) => (n === null || !Number.isFinite(n) ? null : n.toFixed(2));
+
 const norm = (s: string | null | undefined) => (s ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
 
 /**
@@ -148,12 +150,17 @@ export function findDuplicates(doc: Summary, others: (Summary & { id: string })[
   return { flags, duplicateOf };
 }
 
-const summaryOf = (e: Extraction): Summary & { currency: string | null } => ({
+const summaryOf = (e: Extraction) => ({
   supplierName: e.supplier.value,
   billNo: e.bill_no.value,
   docDate: e.date.value,
   total: e.total.value,
+  subtotal: e.subtotal.value,
+  vat: e.vat.value,
   currency: e.currency.value,
+  category: e.suggested_category.value,
+  paymentStatus: e.payment_status.value,
+  lineCount: e.lines.length,
 });
 
 /**
@@ -214,8 +221,13 @@ export async function processDocument(db: Database, documentId: string, provider
       supplierName: summary.supplierName,
       billNo: summary.billNo,
       docDate: summary.docDate,
-      total: summary.total === null ? null : summary.total.toFixed(2),
+      total: money2(summary.total),
+      subtotal: money2(summary.subtotal),
+      vat: money2(summary.vat),
       currency: summary.currency,
+      category: summary.category,
+      paymentStatus: summary.paymentStatus,
+      lineCount: summary.lineCount,
       flags: [...keep, ...dup.flags, ...run.flags],
       duplicateOf: doc.duplicateOf ?? dup.duplicateOf,
     })
@@ -231,10 +243,83 @@ export async function retryDocument(db: Database, user: User, id: string) {
   await audit(db, { userId: user.id, clientId: doc.clientId, objectType: "document", objectId: id, action: "retry" });
 }
 
-/** What the owner sees for each status: plain words (NFR-13). */
-export const STATUS_WORDS: Record<Document["status"], { label: string; tone: "muted" | "warn" | "ok" | "error" }> = {
-  received: { label: "Received", tone: "muted" },
-  reading: { label: "Reading", tone: "muted" },
-  checking: { label: "Being checked", tone: "warn" },
-  failed: { label: "Couldn't read", tone: "error" },
+/** Flags that are notes, not problems: they don't make an entry "need a look". */
+const NOTE_ONLY = new Set(["VAT_INFERRED"]);
+
+/** Each flag in plain words for the business owner (NFR-13). */
+const PLAIN: Record<string, (f: DocFlag) => string> = {
+  DUPLICATE_FILE: () => "You sent this exact file before.",
+  DUPLICATE_BILL: () => "Same supplier and bill number as an earlier receipt.",
+  POSSIBLE_DUPLICATE: () => "Same total and a similar date as an earlier receipt.",
+  NOT_RECEIPT: () => "This doesn't look like a receipt or bill.",
+  HANDWRITTEN: () => "Handwritten: check the amounts and date.",
+  MISSING_FIELD: (f) => `The ${fieldName(f.field)} couldn't be found.`,
+  LOW_CONFIDENCE: (f) => (f.field?.startsWith("lines.") ? `Line ${Number(f.field.split(".")[1]) + 1} was hard to read.` : `The ${fieldName(f.field)} was hard to read.`),
+  TOTAL_MISMATCH: () => "Subtotal and VAT don't add up to the total.",
+  LINES_MISMATCH: () => "The items don't add up to the total.",
+  VAT_RATE: () => "The VAT doesn't match the standard rate.",
+  FUTURE_DATE: () => "The date is in the future.",
+  OLD_DATE: () => "The date is more than 90 days ago.",
 };
+const FIELD_NAMES: Record<string, string> = { supplier: "supplier", date: "date", total: "total", subtotal: "subtotal", vat: "VAT", bill_no: "bill number", currency: "currency" };
+const fieldName = (f?: string) => (f && FIELD_NAMES[f]) || "detail";
+
+export const plainFlag = (f: DocFlag) => (PLAIN[f.code] ?? (() => f.message))(f);
+export const attentionFlags = (d: Pick<Document, "flags">) => (d.flags ?? []).filter((f) => !NOTE_ONLY.has(f.code));
+
+export type EntryStatus = { label: string; tone: "muted" | "warn" | "ok" | "error"; reasons: string[] };
+
+/** Where an entry is up to, for the business owner. Entries appear in their table as soon as they're read. */
+export function entryStatus(d: Pick<Document, "status" | "flags">): EntryStatus {
+  if (d.status === "received" || d.status === "reading") return { label: "Reading…", tone: "muted", reasons: [] };
+  if (d.status === "failed") return { label: "Couldn't read", tone: "error", reasons: ["We couldn't read this one. We'll look at it and fill it in."] };
+  const reasons = [...new Set(attentionFlags(d).map(plainFlag))];
+  return reasons.length ? { label: "Needs a look", tone: "warn", reasons } : { label: "Ready", tone: "ok", reasons: [] };
+}
+
+export type EntryLine = { description: string; quantity: number | null; amount: number | null; taxCode: string | null };
+export type Entry = Document & { lines: EntryLine[] };
+
+/**
+ * A business's entries: each read document with its line items from the latest reading, newest
+ * receipt date first (POR-04, POR-07). Optional filters: a month (YYYY-MM) and a search across
+ * supplier, bill number, file name and total.
+ */
+export async function listEntries(db: Database, user: User, clientId: string, opts: { month?: string; q?: string; limit?: number } = {}): Promise<Entry[]> {
+  if (!canSeeClient(user, clientId)) throw new Forbidden();
+  let docs = await db.select().from(documents).where(eq(documents.clientId, clientId)).orderBy(desc(documents.createdAt)).limit(opts.limit ?? 1000);
+  const ids = docs.filter((d) => d.status === "checking").map((d) => d.id);
+  const latest = new Map<string, Extraction>();
+  if (ids.length) {
+    const runs = await db
+      .select({ documentId: extractions.documentId, result: extractions.result, createdAt: extractions.createdAt })
+      .from(extractions)
+      .where(and(inArray(extractions.documentId, ids), isNotNull(extractions.result)))
+      .orderBy(desc(extractions.createdAt));
+    for (const r of runs) if (!latest.has(r.documentId)) latest.set(r.documentId, r.result as Extraction);
+  }
+  // Fill the newer summary columns for entries read before they existed.
+  for (const d of docs) {
+    const e = latest.get(d.id);
+    if (e && d.lineCount === null) {
+      const s = summaryOf(e);
+      const patch = { subtotal: money2(s.subtotal), vat: money2(s.vat), category: s.category, paymentStatus: s.paymentStatus, lineCount: s.lineCount };
+      await db.update(documents).set(patch).where(eq(documents.id, d.id));
+      Object.assign(d, patch);
+    }
+  }
+  if (opts.month) docs = docs.filter((d) => (d.docDate ?? d.createdAt.toISOString()).startsWith(opts.month!));
+  const q = opts.q?.trim().toLowerCase();
+  if (q) docs = docs.filter((d) => [d.supplierName, d.billNo, d.fileName, d.total, d.category].some((v) => v && String(v).toLowerCase().includes(q)));
+  const key = (d: Document) => d.docDate ?? d.createdAt.toISOString().slice(0, 10);
+  docs.sort((a, b) => (key(a) === key(b) ? +b.createdAt - +a.createdAt : key(a) < key(b) ? 1 : -1));
+  return docs.map((d) => ({
+    ...d,
+    lines: (latest.get(d.id)?.lines ?? []).map((l) => ({ description: l.description, quantity: l.quantity, amount: l.amount, taxCode: l.tax_code })),
+  }));
+}
+
+/** Months that have entries, newest first, for the month filter. */
+export function entryMonths(entries: Pick<Document, "docDate" | "createdAt">[]) {
+  return [...new Set(entries.map((d) => (d.docDate ?? d.createdAt.toISOString()).slice(0, 7)))].filter((m) => /^\d{4}-\d{2}$/.test(m)).sort().reverse();
+}

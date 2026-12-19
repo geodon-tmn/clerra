@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getDb } from "@/db";
-import { dayLabel, money } from "@/components/app/DocList";
+import { amount, dayLabel } from "@/components/app/entries";
 import { requireUser } from "@/lib/auth";
 import { getClient } from "@/lib/clients";
 import { listDocuments } from "@/lib/documents";
@@ -10,7 +10,7 @@ import { queueSize, resumeWaiting } from "@/lib/jobs";
 const STATUS: Record<string, { label: string; cls: string }> = {
   received: { label: "Waiting", cls: "badge-muted" },
   reading: { label: "Reading", cls: "badge-muted" },
-  checking: { label: "To check", cls: "badge-warn" },
+  checking: { label: "Read", cls: "badge-ok" },
   failed: { label: "Failed", cls: "badge-error" },
 };
 
@@ -45,7 +45,7 @@ export default async function BusinessDocuments({ params }: { params: Promise<{ 
                   <td className="nowrap">{d.createdAt.toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "America/Barbados" })}</td>
                   <td><Link href={`/admin/documents/${d.id}`}>{d.supplierName ?? d.fileName}</Link></td>
                   <td className="nowrap">{dayLabel(d.docDate) ?? "–"}</td>
-                  <td className="r num nowrap">{money(d) ?? "–"}</td>
+                  <td className="r num nowrap">{d.total === null ? "–" : amount(Number(d.total))}</td>
                   <td>{d.flags.length ? <span title={d.flags.map((f) => f.message).join("\n")}>{d.flags.length} {d.flags.some((f) => f.code.startsWith("DUPLICATE") || f.code === "POSSIBLE_DUPLICATE") ? "incl. duplicate" : ""}</span> : "–"}</td>
                   <td><span className={`badge ${STATUS[d.status].cls}`}>{STATUS[d.status].label}</span></td>
                 </tr>

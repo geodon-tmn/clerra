@@ -15,6 +15,7 @@ type Item = {
   message?: string;
   id?: string;
   duplicate?: boolean;
+  label?: string;
 };
 
 const size = (n: number) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
@@ -24,8 +25,8 @@ const LABEL: Record<Item["state"], string> = {
   uploading: "Uploading",
   received: "Received",
   reading: "Reading",
-  checking: "Received. Being checked",
-  failed: "Received. We'll take a look",
+  checking: "Added to your receipts",
+  failed: "Added. We couldn't read it, so we'll fill it in",
   error: "Not sent",
 };
 
@@ -103,12 +104,12 @@ export function Uploader({ disabled }: { disabled?: boolean }) {
     const tick = async () => {
       try {
         const res = await fetch(`/api/documents?ids=${pendingKey}`, { cache: "no-store" });
-        const { documents } = (await res.json()) as { documents: { id: string; status: Item["state"]; duplicate: boolean }[] };
+        const { documents } = (await res.json()) as { documents: { id: string; status: Item["state"]; duplicate: boolean; label: string }[] };
         if (stop) return;
         setItems((xs) =>
           xs.map((x) => {
             const d = documents.find((d) => d.id === x.id);
-            return d && d.status !== x.state ? { ...x, state: d.status, duplicate: d.duplicate } : x;
+            return d && d.status !== x.state ? { ...x, state: d.status, duplicate: d.duplicate, label: d.label } : x;
           }),
         );
         if (documents.some((d) => d.status !== "received" && d.status !== "reading")) router.refresh();
@@ -182,9 +183,9 @@ export function Uploader({ disabled }: { disabled?: boolean }) {
                   </>
                 ) : (
                   <>
-                    <span>{it.state === "uploading" ? `Uploading ${Math.round(it.progress * 100)}%` : LABEL[it.state]}</span>
+                    <span>{it.state === "uploading" ? `Uploading ${Math.round(it.progress * 100)}%` : it.state === "checking" && it.label === "Needs a look" ? "Added. It needs a look" : LABEL[it.state]}</span>
                     {it.duplicate && <span className="ui-dup">Looks like one you sent before</span>}
-                    {it.id && <a href={`/app/receipts/${it.id}`}>View</a>}
+                    {it.id && <a href={`/app/receipts/${it.id}`}>Open</a>}
                   </>
                 )}
               </div>

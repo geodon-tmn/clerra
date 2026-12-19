@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/db";
 import { currentUser } from "@/lib/auth";
 import { Forbidden } from "@/lib/clients";
-import { acceptUpload, listDocuments, MAX_UPLOAD_BYTES, UploadError } from "@/lib/documents";
+import { acceptUpload, entryStatus, listDocuments, MAX_UPLOAD_BYTES, UploadError } from "@/lib/documents";
 import { enqueue, resumeWaiting } from "@/lib/jobs";
 
 export const runtime = "nodejs";
@@ -17,6 +17,7 @@ const brief = (d: Awaited<ReturnType<typeof listDocuments>>[number]) => ({
   total: d.total,
   currency: d.currency,
   duplicate: d.duplicateOf !== null,
+  label: entryStatus(d).label,
   createdAt: d.createdAt,
 });
 
