@@ -26,6 +26,20 @@ export type RunResult = {
   flags: Flag[];
 };
 
+/**
+ * From a model's parsed reply to the final extraction: VAT and subtotal worked out where missing,
+ * then the checks. Used for new readings and to re-check saved ones without calling the model.
+ */
+export function finishExtraction(parsed: Extraction, today: Date = new Date()): { extraction: Extraction; inferred: Inference[]; flags: Flag[] } {
+  const { extraction, inferred } = inferVat(parsed);
+  const flags: Flag[] = [
+    ...inferred.map((i): Flag => ({ code: "VAT_INFERRED", field: i.field, message: i.message })),
+    // A worked-out value already has its own note; don't also call it "read with low confidence".
+    ...runChecks(extraction, today).filter((f) => !(f.code === "LOW_CONFIDENCE" && inferred.some((i) => i.field === f.field))),
+  ];
+  return { extraction, inferred, flags };
+}
+
 /** Run one document through one model, retrying once on invalid output (EXT-03). */
 export async function runExtraction(provider: Provider, file: PreparedFile, today: Date = new Date()): Promise<RunResult> {
   const started = Date.now();
@@ -35,6 +49,7 @@ export async function runExtraction(provider: Provider, file: PreparedFile, toda
   let outputTokens = 0;
   let extraction: Extraction | null = null;
   let inferred: Inference[] = [];
+  let flags: Flag[] = [];
   let error: string | null = null;
   let attempts = 0;
 
@@ -46,7 +61,7 @@ export async function runExtraction(provider: Provider, file: PreparedFile, toda
       outputTokens += res.outputTokens;
       const parsed = parseExtraction(res.text);
       if (parsed.ok) {
-        ({ extraction, inferred } = inferVat(parsed.data));
+        ({ extraction, inferred, flags } = finishExtraction(parsed.data, today));
         error = null;
         break;
       }
@@ -71,12 +86,6 @@ export async function runExtraction(provider: Provider, file: PreparedFile, toda
     extraction,
     error,
     inferred,
-    flags: extraction
-      ? [
-          ...inferred.map((i): Flag => ({ code: "VAT_INFERRED", field: i.field, message: i.message })),
-          // A worked-out value already has its own flag; don't also call it "read with low confidence".
-          ...runChecks(extraction, today).filter((f) => !(f.code === "LOW_CONFIDENCE" && inferred.some((i) => i.field === f.field))),
-        ]
-      : [],
+    flags: extraction ? flags : [],
   };
 }

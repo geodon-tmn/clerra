@@ -1,7 +1,7 @@
-import { and, eq, lt, or } from "drizzle-orm";
+import { and, eq, lt, or, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { documents } from "@/db/schema";
-import { processDocument } from "./documents";
+import { MAX_ATTEMPTS, processDocument } from "./documents";
 import { configuredProviders, type Provider } from "./extract/providers";
 
 /**
@@ -56,15 +56,36 @@ function pump() {
   }
 }
 
-/** Queue documents still waiting to be read, and ones stuck mid-read for over 5 minutes. */
+/**
+ * Queue documents waiting to be read: new ones at once; ones whose last reading failed after a
+ * pause that grows with each attempt (1, 2, 3 minutes); ones stuck mid-read for over 5 minutes;
+ * and ones marked "Couldn't read" that still have attempts left (from before retries existed).
+ */
 export async function resumeWaiting() {
   const db = await getDb();
+  const now = Date.now();
   const rows = await db
     .select({ id: documents.id })
     .from(documents)
-    .where(or(eq(documents.status, "received"), and(eq(documents.status, "reading"), lt(documents.updatedAt, new Date(Date.now() - STUCK_MS)))))
+    .where(
+      or(
+        and(eq(documents.status, "received"), or(eq(documents.attempts, 0), lt(documents.updatedAt, sql`now() - (${documents.attempts} * interval '1 minute')`))),
+        and(eq(documents.status, "reading"), lt(documents.updatedAt, new Date(now - STUCK_MS))),
+        and(eq(documents.status, "failed"), lt(documents.attempts, MAX_ATTEMPTS)),
+      ),
+    )
     .limit(50);
   enqueue(...rows.map((r) => r.id));
+}
+
+const w = globalThis as unknown as { clerraWorker?: ReturnType<typeof setInterval> };
+
+/** Check for waiting documents every 30 seconds, from server start (see instrumentation.ts). */
+export function startWorker() {
+  if (w.clerraWorker) return;
+  const tick = () => void resumeWaiting().catch((e) => console.error("[jobs] resume failed:", (e as Error).message));
+  w.clerraWorker = setInterval(tick, 30_000);
+  setTimeout(tick, 3_000);
 }
 
 /** For tests: wait until the queue is empty. */

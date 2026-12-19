@@ -123,15 +123,52 @@ describe("background reading (NFR-07, EXT-05, VAL-01 to VAL-05)", () => {
     expect(second.duplicateOf).toBe(a.id);
   });
 
-  it("fails clearly when no model is set up or the reply is unusable", async () => {
+  it("waits, without using an attempt, while no model is set up", async () => {
     const a = await acceptUpload(db, owner, { name: "a.png", bytes: png });
     await processDocument(db, a.id, null, today);
-    expect((await getDocument(db, owner, a.id))!.status).toBe("failed");
-    const b = await acceptUpload(db, owner, { name: "b.png", bytes: Buffer.concat([png, Buffer.from([1])]) });
+    const waiting = (await getDocument(db, owner, a.id))!;
+    expect(waiting.status).toBe("received");
+    expect(waiting.attempts).toBe(0);
+    expect(waiting.error).toMatch(/model/);
+    await processDocument(db, a.id, fake(islandProduce()), today);
+    expect((await getDocument(db, owner, a.id))!.status).toBe("checking");
+  });
+
+  it("tries an unusable reply again, and only says Couldn't read after 3 attempts", async () => {
+    const b = await acceptUpload(db, owner, { name: "b.png", bytes: png });
+    await processDocument(db, b.id, fake("not json"), today);
+    expect((await getDocument(db, owner, b.id))!.status).toBe("received");
+    await processDocument(db, b.id, fake("not json"), today);
+    expect((await getDocument(db, owner, b.id))!.status).toBe("received");
     await processDocument(db, b.id, fake("not json"), today);
     const failed = (await getDocument(db, owner, b.id))!;
     expect(failed.status).toBe("failed");
-    expect(await listExtractions(db, admin, b.id)).toHaveLength(1); // the failed run is still kept
+    expect(failed.attempts).toBe(3);
+    expect(await listExtractions(db, admin, b.id)).toHaveLength(3); // every failed run is kept
+  });
+
+  it("reads a document that failed earlier once a working model is there", async () => {
+    const c = await acceptUpload(db, owner, { name: "c.png", bytes: png });
+    await processDocument(db, c.id, fake("not json"), today);
+    await processDocument(db, c.id, fake(islandProduce()), today);
+    const read = (await getDocument(db, owner, c.id))!;
+    expect(read.status).toBe("checking");
+    expect(read.error).toBeNull();
+  });
+
+  it("re-checks saved readings with newer checks, without calling the model", async () => {
+    const { listEntries, CHECKS_VERSION } = await import("@/lib/documents");
+    // A VAT-inclusive receipt: subtotal printed as the full price.
+    const inclusive = { ...islandProduce(), date: { value: "2026-11-25", confidence: 0.99 }, subtotal: { value: 47, confidence: 0.95 }, lines: [{ description: "Lunch", quantity: 1, unit: null, unit_price: 47, amount: 47, tax_code: "VAT_17_5" as const, tax_amount: null, confidence: 0.95 }] };
+    const d = await acceptUpload(db, owner, { name: "d.png", bytes: png });
+    await processDocument(db, d.id, fake(inclusive), today);
+    // Pretend it was checked by an older version that flagged it.
+    await db.update(documents).set({ checksVersion: 0, flags: [{ code: "TOTAL_MISMATCH", message: "old" }], subtotal: "47.00" });
+    const [e] = await listEntries(db, owner, clientId);
+    expect(e.checksVersion).toBe(CHECKS_VERSION);
+    expect(e.subtotal).toBe("40.00");
+    expect(e.flags.map((f) => f.code)).not.toContain("TOTAL_MISMATCH");
+    expect(await db.select().from(extractions)).toHaveLength(1); // no new model run
   });
 
   it("reads a spreadsheet invoice as text (CAP-07)", async () => {
@@ -205,6 +242,10 @@ describe("receipts as entries (POR-04, POR-07)", () => {
     expect(s.reasons).toEqual(["The total was hard to read.", "You sent this exact file before."]);
     expect(entryStatus({ status: "checking", flags: [{ code: "VAT_INFERRED", message: "y" }] }).label).toBe("Ready");
     expect(entryStatus({ status: "failed", flags: [] }).label).toBe("Couldn't read");
+    // Minor cautions are notes while the amounts add up, and need a look when they don't.
+    const minor = [{ code: "LOW_CONFIDENCE", field: "lines.2", message: "x" }, { code: "HANDWRITTEN", message: "h" }];
+    expect(entryStatus({ status: "checking", flags: minor }).label).toBe("Ready");
+    expect(entryStatus({ status: "checking", flags: [...minor, { code: "LINES_MISMATCH", message: "m" }] }).reasons).toEqual(["Line 3 was hard to read.", "Handwritten: check the amounts and date.", "The items don't add up to the total."]);
   });
 
   it("fills in entries read before the table existed, and filters by month and search", async () => {
