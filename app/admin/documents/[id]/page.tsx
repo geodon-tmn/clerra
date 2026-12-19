@@ -7,7 +7,7 @@ import { requireUser } from "@/lib/auth";
 import { getClient } from "@/lib/clients";
 import { getDocument, listExtractions } from "@/lib/documents";
 import type { Extraction } from "@/lib/extract/schema";
-import { retry } from "../actions";
+import { restore, retry } from "../actions";
 
 /** One document for Clerra staff: the original, what the model read, flags and every run (EXT-05). */
 export default async function AdminDocument({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string }> }) {
@@ -33,6 +33,14 @@ export default async function AdminDocument({ params, searchParams }: { params: 
         )}
       </div>
       <Notices ok={ok} error={doc.status === "failed" ? doc.error ?? "Reading failed." : undefined} />
+      {doc.deletedAt && (
+        <div className="notice notice-warn row-between" role="status">
+          <span>
+            Deleted by the business on {doc.deletedAt.toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "America/Barbados" })}. Hidden from them and left out of exports; the original is kept.
+          </span>
+          {user.role === "admin" && <form action={restore.bind(null, doc.id)}><button type="submit" className="btn">Restore</button></form>}
+        </div>
+      )}
       <div className="doc-detail">
         <section className="card doc-view" aria-label="Original">
           {isImage ? (

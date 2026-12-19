@@ -193,6 +193,9 @@ export const documents = pgTable(
     lineCount: integer("line_count"),
     flags: jsonb("flags").$type<{ code: string; message: string; field?: string }[]>().notNull().default([]),
     duplicateOf: uuid("duplicate_of"),
+    /** Deleted by the business: hidden from them, kept for Clerra's records (AUD-02, NFR-05). */
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    deletedBy: uuid("deleted_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: created(),
     updatedAt: updated(),
   },

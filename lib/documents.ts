@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, inArray, isNotNull, lt, ne, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
 import type { Database } from "@/db";
 import { clients, documents, extractions, type Document, type User } from "@/db/schema";
 import { audit } from "./audit";
@@ -53,7 +53,7 @@ export async function acceptUpload(
   const [same] = await db
     .select({ id: documents.id })
     .from(documents)
-    .where(and(eq(documents.clientId, client.id), eq(documents.sha256, hash)))
+    .where(and(eq(documents.clientId, client.id), eq(documents.sha256, hash), isNull(documents.deletedAt)))
     .orderBy(documents.createdAt)
     .limit(1);
   const flags: DocFlag[] = same ? [{ code: "DUPLICATE_FILE", message: "This exact file was sent before." }] : [];
@@ -78,10 +78,11 @@ export async function acceptUpload(
   return doc;
 }
 
-/** Documents of one business, newest first. Owners and staff see only their own (NFR-03). */
+/** Documents of one business, newest first. Owners and staff see only their own business's, and not deleted ones (NFR-03). */
 export async function listDocuments(db: Database, user: User, clientId: string, limit = 100): Promise<Document[]> {
   if (!canSeeClient(user, clientId)) throw new Forbidden();
-  return db.select().from(documents).where(eq(documents.clientId, clientId)).orderBy(desc(documents.createdAt)).limit(limit);
+  const where = isStaffRole(user.role) ? eq(documents.clientId, clientId) : and(eq(documents.clientId, clientId), isNull(documents.deletedAt));
+  return db.select().from(documents).where(where).orderBy(desc(documents.createdAt)).limit(limit);
 }
 
 export async function countDocuments(db: Database, user: User, clientId: string): Promise<number> {
@@ -94,6 +95,7 @@ export async function getDocument(db: Database, user: User, id: string): Promise
   const [doc] = await db.select().from(documents).where(eq(documents.id, id));
   if (!doc) return undefined;
   if (!canSeeClient(user, doc.clientId)) return undefined;
+  if (doc.deletedAt && !isStaffRole(user.role)) return undefined;
   return doc;
 }
 
@@ -181,7 +183,7 @@ async function applyReading(db: Database, doc: Document, extraction: Extraction,
   const others = await db
     .select({ id: documents.id, supplierName: documents.supplierName, billNo: documents.billNo, docDate: documents.docDate, total: documents.total })
     .from(documents)
-    .where(and(eq(documents.clientId, doc.clientId), ne(documents.id, doc.id), lt(documents.createdAt, doc.createdAt)));
+    .where(and(eq(documents.clientId, doc.clientId), ne(documents.id, doc.id), lt(documents.createdAt, doc.createdAt), isNull(documents.deletedAt)));
   const dup = findDuplicates(summary, others.map((o) => ({ ...o, total: o.total === null ? null : Number(o.total) })), duplicateWindowDays);
   const keep = (doc.flags ?? []).filter((f) => f.code === "DUPLICATE_FILE");
   const duplicateOf = keep.length ? doc.duplicateOf : dup.duplicateOf;
@@ -279,6 +281,39 @@ export async function recheckDocument(db: Database, doc: Document) {
   return applyReading(db, doc, extraction, flags);
 }
 
+/**
+ * Delete receipts for a business (POR-07). They disappear from its table, totals, search and
+ * exports, and stop counting as duplicates. The original file and every reading are kept for
+ * Clerra's records (AUD-02, NFR-05), and an admin can restore them.
+ *
+ * Owners can delete any of their business's receipts; staff only the ones they sent.
+ * Returns how many were deleted.
+ */
+export async function deleteDocuments(db: Database, user: User, ids: string[]): Promise<number> {
+  const unique = [...new Set(ids)].filter((id) => /^[0-9a-f-]{36}$/i.test(id)).slice(0, 500);
+  if (!unique.length) return 0;
+  if (!user.clientId || isStaffRole(user.role)) throw new Forbidden();
+  const rows = await db.select().from(documents).where(and(inArray(documents.id, unique), isNull(documents.deletedAt)));
+  const mine = rows.filter((d) => d.clientId === user.clientId && (user.role === "owner" || d.uploadedBy === user.id));
+  if (mine.length !== rows.length) throw new Forbidden();
+  if (!mine.length) return 0;
+  const now = new Date();
+  await db.update(documents).set({ deletedAt: now, deletedBy: user.id }).where(inArray(documents.id, mine.map((d) => d.id)));
+  for (const d of mine) {
+    await audit(db, { userId: user.id, clientId: d.clientId, objectType: "document", objectId: d.id, action: "delete", oldValue: { fileName: d.fileName, supplierName: d.supplierName, total: d.total, docDate: d.docDate } });
+  }
+  return mine.length;
+}
+
+/** Bring back a receipt the business deleted. Admins only. */
+export async function restoreDocument(db: Database, user: User, id: string) {
+  if (user.role !== "admin") throw new Forbidden();
+  const [doc] = await db.select().from(documents).where(eq(documents.id, id));
+  if (!doc?.deletedAt) return;
+  await db.update(documents).set({ deletedAt: null, deletedBy: null }).where(eq(documents.id, id));
+  await audit(db, { userId: user.id, clientId: doc.clientId, objectType: "document", objectId: id, action: "restore" });
+}
+
 /** Put a failed document back in the queue. Clerra staff only. */
 export async function retryDocument(db: Database, user: User, id: string) {
   if (!isStaffRole(user.role)) throw new Forbidden();
@@ -350,7 +385,12 @@ export type Entry = Document & { lines: EntryLine[] };
  */
 export async function listEntries(db: Database, user: User, clientId: string, opts: { month?: string; q?: string; limit?: number } = {}): Promise<Entry[]> {
   if (!canSeeClient(user, clientId)) throw new Forbidden();
-  let docs = await db.select().from(documents).where(eq(documents.clientId, clientId)).orderBy(desc(documents.createdAt)).limit(opts.limit ?? 1000);
+  let docs = await db
+    .select()
+    .from(documents)
+    .where(and(eq(documents.clientId, clientId), isNull(documents.deletedAt)))
+    .orderBy(desc(documents.createdAt))
+    .limit(opts.limit ?? 1000);
   // Readings checked by an older version of the checks are re-checked (oldest first, so duplicates point back in time).
   const stale = docs.filter((d) => d.status === "checking" && d.checksVersion < CHECKS_VERSION).reverse();
   for (const d of stale) {
