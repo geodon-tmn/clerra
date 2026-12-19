@@ -1,8 +1,22 @@
 import type { Entry } from "@/lib/documents";
-import { entryStatus } from "@/lib/documents";
+import { attentionFlags, entryStatus } from "@/lib/documents";
 import { dayLabel, type EntryRow } from "./format";
 
 export { amount, dayLabel, type EntryRow } from "./format";
+
+type F = { code: string; field?: string };
+const FIELD_KEY: Record<string, string> = { supplier: "supplier", date: "date", total: "total", subtotal: "subtotal", vat: "vat", bill_no: "billNo", currency: "total" };
+/** Which form fields each kind of flag is about. */
+const FIELDS_FOR: Record<string, (f: F) => string[]> = {
+  MISSING_FIELD: (f) => [FIELD_KEY[f.field ?? ""] ?? "supplier"],
+  LOW_CONFIDENCE: (f) => (f.field?.startsWith("lines.") ? ["lines"] : [FIELD_KEY[f.field ?? ""] ?? ""]).filter(Boolean),
+  TOTAL_MISMATCH: () => ["subtotal", "vat", "total"],
+  LINES_MISMATCH: () => ["lines", "total"],
+  VAT_RATE: () => ["vat"],
+  FUTURE_DATE: () => ["date"],
+  OLD_DATE: () => ["date"],
+  HANDWRITTEN: () => ["date", "total"],
+};
 
 const num = (v: string | null) => (v === null ? null : Number(v));
 
@@ -22,6 +36,11 @@ export function toRow(e: Entry): EntryRow {
     total: num(e.total),
     currency: e.currency || "BBD",
     status: entryStatus(e),
+    flagFields: e.reviewedAt ? [] : [...new Set(attentionFlags(e).flatMap((f) => FIELDS_FOR[f.code]?.(f) ?? []))],
+    dateIso: e.docDate,
+    paymentStatus: e.paymentStatus === "paid" || e.paymentStatus === "unpaid" ? e.paymentStatus : null,
+    edited: e.editedAt !== null,
+    canEdit: e.status === "checking" || e.status === "failed",
     isImage: e.mimeType.startsWith("image/"),
     fileKind: e.mimeType === "application/pdf" ? "PDF" : e.mimeType === "text/csv" ? "CSV" : e.mimeType.startsWith("image/") ? "Photo" : "Excel",
     duplicateOf: e.duplicateOf,

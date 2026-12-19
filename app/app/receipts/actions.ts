@@ -19,3 +19,39 @@ export async function deleteReceipts(ids: string[]): Promise<{ deleted: number; 
     throw e;
   }
 }
+
+export type SaveResult = { ok: boolean; error?: string; fieldErrors?: Record<string, string> };
+
+/** Save the business's corrections to an entry (POR-05). */
+export async function saveEntry(id: string, edit: unknown): Promise<SaveResult> {
+  const { EntryEdit, updateEntry } = await import("@/lib/documents");
+  const user = await requireUser(["owner", "staff"]);
+  const parsed = EntryEdit.safeParse(edit);
+  if (!parsed.success) {
+    const fieldErrors: Record<string, string> = {};
+    for (const i of parsed.error.issues) fieldErrors[String(i.path[0])] ??= i.message;
+    return { ok: false, error: "Check the highlighted fields.", fieldErrors };
+  }
+  try {
+    await updateEntry(await getDb(), user, String(id), parsed.data);
+  } catch (e) {
+    if (e instanceof Forbidden) return { ok: false, error: "You can't change this receipt." };
+    return { ok: false, error: (e as Error).message || "Couldn't save. Try again." };
+  }
+  revalidatePath("/app", "layout");
+  return { ok: true };
+}
+
+/** The business says a flagged entry looks right. */
+export async function looksRight(id: string): Promise<SaveResult> {
+  const { markLooksRight } = await import("@/lib/documents");
+  const user = await requireUser(["owner", "staff"]);
+  try {
+    await markLooksRight(await getDb(), user, String(id));
+  } catch (e) {
+    if (e instanceof Forbidden) return { ok: false, error: "You can't change this receipt." };
+    throw e;
+  }
+  revalidatePath("/app", "layout");
+  return { ok: true };
+}

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Fragment, useState } from "react";
 import { deleteReceipts } from "@/app/app/receipts/actions";
-import { amount, type EntryRow } from "./format";
+import { amount, rowReasons, type EntryRow } from "./format";
 
 const Clip = () => (
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 11.5l-8.6 8.6a5 5 0 0 1-7.1-7.1l8.6-8.6a3.5 3.5 0 0 1 5 5l-8.6 8.6a2 2 0 0 1-2.8-2.8l7.9-7.9" /></svg>
@@ -132,13 +132,21 @@ export function EntriesTable({ rows, showTotals = true, selectable = false }: { 
                     </td>
                   )}
                   <td className="nowrap">{r.date ?? <span className="muted">Sent {r.sent}</span>}</td>
-                  <td className="supplier"><Link href={`/app/receipts/${r.id}`}>{r.supplier ?? r.fileName}</Link>{r.paid && <span className="muted small"> · {r.paid}</span>}</td>
+                  <td className="supplier">
+                    <Link href={`/app/receipts/${r.id}`}>{r.supplier ?? r.fileName}</Link>{r.paid && <span className="muted small"> · {r.paid}</span>}
+                    {rowReasons(r) && <span className={`row-reasons tone-${r.status.tone}`}>{rowReasons(r)}</span>}
+                  </td>
                   <td>{r.billNo ?? ""}</td>
                   <td className="small col-wide">{r.category ?? ""}</td>
                   <td className="r num col-wide">{amount(r.subtotal)}</td>
                   <td className="r num">{amount(r.vat)}</td>
                   <td className="r num strong">{r.total !== null && r.currency !== "BBD" ? `${r.currency} ` : ""}{amount(r.total)}</td>
-                  <td><span className={`badge badge-${r.status.tone}`} title={r.status.reasons.join("\n")}>{r.status.label}</span></td>
+                  <td>
+                    <span className={`badge badge-${r.status.tone}`} title={r.status.reasons.join("\n")}>{r.status.label}</span>
+                    {(r.status.label === "Needs a look" || r.status.label === "Couldn't read") && (
+                      <Link className="fix-link" href={`/app/receipts/${r.id}`}>{r.status.label === "Couldn't read" ? "Fill in" : "Fix"}</Link>
+                    )}
+                  </td>
                   <td><Attachment r={r} size={32} /></td>
                 </tr>
                 {open.has(r.id) && (
@@ -178,7 +186,7 @@ export function EntriesTable({ rows, showTotals = true, selectable = false }: { 
             <Link href={`/app/receipts/${r.id}`} className="ec-main">
               <span className="ec-title">{r.supplier ?? r.fileName}</span>
               <span className="ec-sub">{[r.date ?? `Sent ${r.sent}`, r.billNo && `No. ${r.billNo}`, r.category].filter(Boolean).join(" · ")}</span>
-              {r.status.reasons.length > 0 && <span className="ec-reason">{r.status.reasons[0]}</span>}
+              {rowReasons(r) && <span className={`ec-reason tone-${r.status.tone}`}>{rowReasons(r)}</span>}
             </Link>
             <span className="ec-side">
               <span className="ec-total num">{r.total !== null ? `${r.currency !== "BBD" ? r.currency + " " : ""}${amount(r.total)}` : ""}</span>

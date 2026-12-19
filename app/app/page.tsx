@@ -17,7 +17,7 @@ export default async function AppHome() {
   const [y, mo] = month.split("-");
   const thisMonth = rows.filter((r) => (r.date ? `${r.date.slice(6)}-${r.date.slice(3, 5)}` === `${y}-${mo}` : false));
   const spent = thisMonth.filter((r) => r.currency === "BBD").reduce((t, r) => t + (r.total ?? 0), 0);
-  const attention = rows.filter((r) => r.status.label === "Needs a look").length;
+  const attention = rows.filter((r) => r.status.label === "Needs a look" || r.status.label === "Couldn't read").length;
 
   return (
     <>
@@ -46,7 +46,7 @@ export default async function AppHome() {
         <div className="stats">
           <div className="stat"><strong>{thisMonth.length}</strong><span className="muted small">Receipts this month</span></div>
           <div className="stat"><strong className="num">{amount(spent)}</strong><span className="muted small">Spent this month (BBD)</span></div>
-          <Link href="/app/receipts" className="stat stat-link"><strong>{attention}</strong><span className="muted small">{attention === 1 ? "Needs a look" : "Need a look"}</span></Link>
+          <Link href="/app/review" className="stat stat-link"><strong>{attention}</strong><span className="muted small">{attention === 1 ? "Needs a look" : "Need a look"}</span></Link>
         </div>
 
         <section className="card app-month card-flush" aria-labelledby="recent-h">
