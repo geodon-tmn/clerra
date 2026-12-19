@@ -1,5 +1,5 @@
 import path from "node:path";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import * as schema from "./schema";
 
 /**
@@ -22,28 +22,49 @@ async function connect(url = process.env.DATABASE_URL) {
   return drizzle(new PGlite(dir), { schema });
 }
 
-const globalForDb = globalThis as unknown as { clerraDb?: Promise<DB> };
+const globalForDb = globalThis as unknown as { clerraDb?: Promise<DB>; clerraMigrated?: string; clerraMigrating?: Promise<void> };
 
-/** The shared connection, created once and migrated on first use. */
-export function getDb(): Promise<DB> {
-  if (!globalForDb.clerraDb) {
-    globalForDb.clerraDb = (async () => {
-      const db = await connect();
-      await migrateDb(db);
-      return db;
-    })();
+const migrationsFolder = () => path.join(process.cwd(), "db", "migrations");
+
+/** The newest database update in the code, e.g. "0005_checks_version". */
+function latestMigration(): string {
+  try {
+    const journal = JSON.parse(readFileSync(path.join(migrationsFolder(), "meta", "_journal.json"), "utf8")) as { entries: { tag: string }[] };
+    return journal.entries.at(-1)?.tag ?? "";
+  } catch {
+    return "";
   }
-  return globalForDb.clerraDb;
+}
+
+/**
+ * The shared connection, created once. Database updates (migrations) are applied on first use,
+ * and again whenever the code brings a newer one: after a git pull, the running app catches up
+ * on its next request, without a restart.
+ */
+export async function getDb(): Promise<DB> {
+  globalForDb.clerraDb ??= connect();
+  const db = await globalForDb.clerraDb;
+  const latest = latestMigration();
+  if (globalForDb.clerraMigrated !== latest) {
+    globalForDb.clerraMigrating ??= migrateDb(db)
+      .then(() => {
+        globalForDb.clerraMigrated = latest;
+      })
+      .finally(() => {
+        globalForDb.clerraMigrating = undefined;
+      });
+    await globalForDb.clerraMigrating;
+  }
+  return db;
 }
 
 export async function migrateDb(db: DB) {
-  const migrationsFolder = path.join(process.cwd(), "db", "migrations");
   if (process.env.DATABASE_URL) {
     const { migrate } = await import("drizzle-orm/postgres-js/migrator");
-    await migrate(db as never, { migrationsFolder });
+    await migrate(db as never, { migrationsFolder: migrationsFolder() });
   } else {
     const { migrate } = await import("drizzle-orm/pglite/migrator");
-    await migrate(db, { migrationsFolder });
+    await migrate(db, { migrationsFolder: migrationsFolder() });
   }
 }
 
