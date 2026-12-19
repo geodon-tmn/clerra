@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { MessageParam, ContentBlockParam } from "@anthropic-ai/sdk/resources/messages/messages";
-import type { Provider, PreparedFile, Message } from "./types";
+import { isTextFile, type Provider, type PreparedFile, type Message } from "./types";
 import { priceFromEnv } from "./price";
 import { cleanSecret } from "./env";
 
@@ -16,8 +16,9 @@ export function anthropicProvider(): Provider | null {
     model,
     price: priceFromEnv("ANTHROPIC"),
     async call(file: PreparedFile, system: string, turns: Message[]) {
-      const fileBlock: ContentBlockParam =
-        file.mimeType === "application/pdf"
+      const fileBlock: ContentBlockParam = isTextFile(file)
+        ? { type: "text", text: `Spreadsheet "${file.name}":\n${file.text}` }
+        : file.mimeType === "application/pdf"
           ? { type: "document", source: { type: "base64", media_type: "application/pdf", data: file.base64 } }
           : { type: "image", source: { type: "base64", media_type: file.mimeType, data: file.base64 } };
 

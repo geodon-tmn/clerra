@@ -1,0 +1,76 @@
+import { and, eq, lt, or } from "drizzle-orm";
+import { getDb } from "@/db";
+import { documents } from "@/db/schema";
+import { processDocument } from "./documents";
+import { configuredProviders, type Provider } from "./extract/providers";
+
+/**
+ * Background reading of documents (NFR-07). Uploads return at once; documents are read here,
+ * two at a time, so a slow model never holds up the app. Documents left waiting (for example
+ * after a restart) are picked up again by `resumeWaiting`.
+ *
+ * This in-process queue is enough for Release 1 on one server; pg-boss replaces it when more
+ * than one server runs the app.
+ */
+const CONCURRENCY = 2;
+const STUCK_MS = 5 * 60_000;
+
+const g = globalThis as unknown as { clerraQueue?: { waiting: string[]; queued: Set<string>; running: number } };
+const q = (g.clerraQueue ??= { waiting: [], queued: new Set(), running: 0 });
+
+/** The model used for documents: EXTRACTION_PROVIDER if set, else Anthropic, else the first configured. */
+export function extractionProvider(): Provider | null {
+  const all = configuredProviders();
+  const wanted = process.env.EXTRACTION_PROVIDER?.trim();
+  return all.find((p) => p.id === wanted) ?? all.find((p) => p.id === "anthropic") ?? all.find((p) => p.id !== "test") ?? all[0] ?? null;
+}
+
+export function enqueue(...ids: string[]) {
+  for (const id of ids) {
+    if (q.queued.has(id)) continue;
+    q.queued.add(id);
+    q.waiting.push(id);
+  }
+  pump();
+}
+
+function pump() {
+  while (q.running < CONCURRENCY && q.waiting.length) {
+    const id = q.waiting.shift()!;
+    q.running++;
+    (async () => {
+      try {
+        await processDocument(await getDb(), id, extractionProvider());
+      } catch (e) {
+        console.error(`[jobs] document ${id} failed:`, (e as Error).message);
+        try {
+          const db = await getDb();
+          await db.update(documents).set({ status: "failed", error: "Something went wrong while reading. Retry from the admin portal." }).where(eq(documents.id, id));
+        } catch {}
+      } finally {
+        q.running--;
+        q.queued.delete(id);
+        pump();
+      }
+    })();
+  }
+}
+
+/** Queue documents still waiting to be read, and ones stuck mid-read for over 5 minutes. */
+export async function resumeWaiting() {
+  const db = await getDb();
+  const rows = await db
+    .select({ id: documents.id })
+    .from(documents)
+    .where(or(eq(documents.status, "received"), and(eq(documents.status, "reading"), lt(documents.updatedAt, new Date(Date.now() - STUCK_MS)))))
+    .limit(50);
+  enqueue(...rows.map((r) => r.id));
+}
+
+/** For tests: wait until the queue is empty. */
+export async function drain(timeoutMs = 10_000) {
+  const end = Date.now() + timeoutMs;
+  while ((q.running || q.waiting.length) && Date.now() < end) await new Promise((r) => setTimeout(r, 20));
+}
+
+export const queueSize = () => ({ waiting: q.waiting.length, running: q.running });

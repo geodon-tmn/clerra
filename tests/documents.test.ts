@@ -1,0 +1,184 @@
+import { readFileSync } from "node:fs";
+import { beforeEach, describe, expect, it } from "vitest";
+import { testDb, type Database } from "@/db";
+import { auditLog, documents, extractions, type User } from "@/db/schema";
+import { createLoginToken } from "@/lib/auth/core";
+import { addPerson, addStarterAccounts, addStarterTaxCodes, createClient, deleteClient, Forbidden, setClientStatus } from "@/lib/clients";
+import { acceptUpload, findDuplicates, getDocument, listDocuments, listExtractions, processDocument, readOriginal, UploadError } from "@/lib/documents";
+import { sheetToText } from "@/lib/extract/sheet";
+import type { Provider } from "@/lib/extract/providers/types";
+import { memoryStore, setFileStore } from "@/lib/files";
+import { islandProduce } from "./fixtures";
+
+let db: Database;
+let admin: User;
+let owner: User;
+let otherOwner: User;
+let clientId: string;
+const png = readFileSync("test-data/samples/island-produce.png");
+const today = new Date("2026-11-28T12:00:00Z");
+
+function fake(reply: unknown): Provider & { seen: string[] } {
+  const p = {
+    id: "fake",
+    model: "fake-1",
+    seen: [] as string[],
+    async call(file: { mimeType: string; text?: string }) {
+      p.seen.push(file.mimeType === "text/plain" ? file.text! : file.mimeType);
+      return { text: typeof reply === "string" ? reply : JSON.stringify(reply), inputTokens: 100, outputTokens: 50 };
+    },
+  };
+  return p;
+}
+
+async function activeBusiness(name: string, email: string) {
+  const c = await createClient(db, admin, { name, vatRegistered: true, currency: "BBD", booksType: "qbo", approvalMode: "client_approves" });
+  const o = await addPerson(db, admin, c.id, { name: "Owner", email, role: "owner" });
+  await addStarterAccounts(db, admin, c.id, "food");
+  await addStarterTaxCodes(db, admin, c.id);
+  await setClientStatus(db, admin, c.id, "active");
+  return { c, o };
+}
+
+beforeEach(async () => {
+  setFileStore(memoryStore());
+  db = (await testDb()) as unknown as Database;
+  admin = (await createLoginToken(db, "boss@clerra.test", "boss@clerra.test"))!.user;
+  ({ c: { id: clientId }, o: owner } = await activeBusiness("Bay Street Kitchen", "dana@bay.test"));
+  ({ o: otherOwner } = await activeBusiness("Coral Hardware", "marcus@coral.test"));
+});
+
+describe("upload (CAP-04, CAP-05)", () => {
+  it("stores the original byte for byte with its hash and records the uploader", async () => {
+    const doc = await acceptUpload(db, owner, { name: "receipt.png", bytes: png });
+    expect(doc.status).toBe("received");
+    expect(doc.uploadedBy).toBe(owner.id);
+    expect(doc.sha256).toMatch(/^[0-9a-f]{64}$/);
+    const back = await readOriginal(db, owner, doc.id);
+    expect(back!.bytes.equals(png)).toBe(true);
+    expect((await db.select().from(auditLog)).some((a) => a.action === "upload" && a.objectId === doc.id)).toBe(true);
+  });
+
+  it("creates one document per file", async () => {
+    for (let i = 0; i < 5; i++) await acceptUpload(db, owner, { name: `r${i}.png`, bytes: Buffer.concat([png, Buffer.from([i])]) });
+    expect(await listDocuments(db, owner, clientId)).toHaveLength(5);
+  });
+
+  it("refuses unsupported, empty and oversized files, and inactive accounts", async () => {
+    await expect(acceptUpload(db, owner, { name: "notes.docx", bytes: Buffer.from("x") })).rejects.toBeInstanceOf(UploadError);
+    await expect(acceptUpload(db, owner, { name: "a.png", bytes: Buffer.alloc(0) })).rejects.toThrow(/empty/);
+    await expect(acceptUpload(db, owner, { name: "a.pdf", bytes: Buffer.alloc(20 * 1024 * 1024 + 1) })).rejects.toThrow(/20 MB/);
+    await setClientStatus(db, admin, clientId, "paused");
+    await expect(acceptUpload(db, owner, { name: "a.png", bytes: png })).rejects.toThrow(/active/);
+  });
+
+  it("flags the same file sent twice (VAL-01)", async () => {
+    const first = await acceptUpload(db, owner, { name: "a.png", bytes: png });
+    const second = await acceptUpload(db, owner, { name: "copy.png", bytes: png });
+    expect(first.flags).toEqual([]);
+    expect(second.flags.map((f) => f.code)).toEqual(["DUPLICATE_FILE"]);
+    expect(second.duplicateOf).toBe(first.id);
+  });
+
+  it("keeps businesses apart (NFR-03)", async () => {
+    const doc = await acceptUpload(db, owner, { name: "a.png", bytes: png });
+    expect(await getDocument(db, otherOwner, doc.id)).toBeUndefined();
+    expect(await readOriginal(db, otherOwner, doc.id)).toBeUndefined();
+    await expect(listDocuments(db, otherOwner, clientId)).rejects.toBeInstanceOf(Forbidden);
+    await expect(acceptUpload(db, admin, { name: "a.png", bytes: png })).rejects.toBeInstanceOf(Forbidden);
+    await expect(listExtractions(db, owner, doc.id)).rejects.toBeInstanceOf(Forbidden);
+  });
+});
+
+describe("background reading (NFR-07, EXT-05, VAL-01 to VAL-05)", () => {
+  it("saves the extraction and a summary, and moves to checking", async () => {
+    const doc = await acceptUpload(db, owner, { name: "a.png", bytes: png });
+    await processDocument(db, doc.id, fake(islandProduce()), today);
+    const after = (await getDocument(db, owner, doc.id))!;
+    expect(after.status).toBe("checking");
+    expect(after.supplierName).toBe("Island Produce");
+    expect(after.total).toBe("47.00");
+    expect(after.attempts).toBe(1);
+    const runs = await listExtractions(db, admin, doc.id);
+    expect(runs).toHaveLength(1);
+    expect(runs[0].model).toBe("fake-1");
+    expect(runs[0].promptVersion).toBeTruthy();
+    expect(runs[0].raw).toHaveLength(1);
+  });
+
+  it("keeps every extraction when a document is read again (AUD-02)", async () => {
+    const doc = await acceptUpload(db, owner, { name: "a.png", bytes: png });
+    await processDocument(db, doc.id, fake(islandProduce()), today);
+    await processDocument(db, doc.id, fake(islandProduce()), today);
+    expect(await db.select().from(extractions)).toHaveLength(2);
+  });
+
+  it("flags the same bill sent as a different file", async () => {
+    const a = await acceptUpload(db, owner, { name: "a.pdf", bytes: Buffer.from("%PDF-1.4 a") });
+    const b = await acceptUpload(db, owner, { name: "b.png", bytes: png });
+    await processDocument(db, a.id, fake(islandProduce()), today);
+    await processDocument(db, b.id, fake(islandProduce()), today);
+    const second = (await getDocument(db, owner, b.id))!;
+    expect(second.flags.map((f) => f.code)).toContain("DUPLICATE_BILL");
+    expect(second.duplicateOf).toBe(a.id);
+  });
+
+  it("fails clearly when no model is set up or the reply is unusable", async () => {
+    const a = await acceptUpload(db, owner, { name: "a.png", bytes: png });
+    await processDocument(db, a.id, null, today);
+    expect((await getDocument(db, owner, a.id))!.status).toBe("failed");
+    const b = await acceptUpload(db, owner, { name: "b.png", bytes: Buffer.concat([png, Buffer.from([1])]) });
+    await processDocument(db, b.id, fake("not json"), today);
+    const failed = (await getDocument(db, owner, b.id))!;
+    expect(failed.status).toBe("failed");
+    expect(await listExtractions(db, admin, b.id)).toHaveLength(1); // the failed run is still kept
+  });
+
+  it("reads a spreadsheet invoice as text (CAP-07)", async () => {
+    const csv = Buffer.from("Supplier,Invoice,Date,Item,Qty,Amount,VAT\nIsland Produce,45,25/11/2026,Tomatoes,3,30.00,5.25\n,,,Onions,2,10.00,1.75\n");
+    const doc = await acceptUpload(db, owner, { name: "invoice.csv", bytes: csv });
+    const p = fake(islandProduce());
+    await processDocument(db, doc.id, p, today);
+    expect(p.seen[0]).toContain("Island Produce,45,25/11/2026,Tomatoes");
+    expect((await getDocument(db, owner, doc.id))!.status).toBe("checking");
+  });
+});
+
+describe("spreadsheet text (CAP-07)", () => {
+  it("turns an Excel workbook into rows, using formula results", async () => {
+    const { default: ExcelJS } = await import("exceljs");
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet("Invoice");
+    ws.addRow(["Item", "Qty", "Amount"]);
+    ws.addRow(["Plywood, 4x8", 4, 180]);
+    ws.addRow([]);
+    ws.addRow(["Total", null, { formula: "C2", result: 180 }]);
+    const text = await sheetToText("bill.xlsx", Buffer.from(await wb.xlsx.writeBuffer()));
+    expect(text.split("\n")).toEqual(["Item,Qty,Amount", '"Plywood, 4x8",4,180', "Total,,180"]);
+  });
+});
+
+describe("duplicate rules (VAL-01)", () => {
+  const base = { supplierName: "Island Produce", billNo: "45", docDate: "2026-11-25", total: 47 };
+  it("matches supplier and bill number, ignoring case and punctuation", () => {
+    expect(findDuplicates(base, [{ id: "x", ...base, supplierName: "ISLAND PRODUCE." }], 3).flags[0].code).toBe("DUPLICATE_BILL");
+  });
+  it("matches the same total within the date window only", () => {
+    const other = { id: "y", supplierName: null, billNo: null, docDate: "2026-11-27", total: 47 };
+    expect(findDuplicates({ ...base, billNo: null }, [other], 3).flags.map((f) => f.code)).toEqual(["POSSIBLE_DUPLICATE"]);
+    expect(findDuplicates({ ...base, billNo: null }, [{ ...other, docDate: "2026-12-05" }], 3).flags).toEqual([]);
+    expect(findDuplicates({ ...base, billNo: null }, [{ ...other, total: 47.5 }], 3).flags).toEqual([]);
+  });
+  it("doesn't match a different supplier with the same total", () => {
+    expect(findDuplicates({ ...base, billNo: null }, [{ id: "z", supplierName: "Coral Hardware", billNo: null, docDate: "2026-11-25", total: 47 }], 3).flags).toEqual([]);
+  });
+});
+
+describe("deleting a business with documents (AUD-02)", () => {
+  it("is refused, so originals are never lost", async () => {
+    await acceptUpload(db, owner, { name: "a.png", bytes: png });
+    await setClientStatus(db, admin, clientId, "paused");
+    await expect(deleteClient(db, admin, clientId, "Bay Street Kitchen")).rejects.toThrow(/document/);
+    expect(await db.select().from(documents)).toHaveLength(1);
+  });
+});
