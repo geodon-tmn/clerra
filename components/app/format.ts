@@ -15,6 +15,12 @@ export type EntryRow = {
   total: number | null;
   currency: string;
   status: EntryStatus;
+  /** Fields the reasons point at, to highlight in the form ("supplier", "date", "total", "lines"…). */
+  flagFields: string[];
+  dateIso: string | null;
+  paymentStatus: "paid" | "unpaid" | null;
+  edited: boolean;
+  canEdit: boolean;
   isImage: boolean;
   fileKind: string;
   duplicateOf: string | null;
@@ -30,3 +36,10 @@ export const dayLabel = (iso: string | null) => {
 
 export const amount = (n: number | null) => (n === null ? "" : n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 
+
+/** "Needs a look" reasons shown in a row: up to 2 in words, else a count (with all of them on the receipt). */
+export function rowReasons(r: Pick<EntryRow, "status">): string | null {
+  const n = r.status.reasons.length;
+  if (!n || r.status.label === "Reading…") return null;
+  return n <= 2 ? r.status.reasons.join(" · ") : `${n} things need a look`;
+}

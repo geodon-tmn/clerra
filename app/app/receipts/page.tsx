@@ -45,7 +45,7 @@ export default async function Receipts({ searchParams }: { searchParams: Promise
       {rows.length > 0 && <p className="muted small" style={{ margin: 0 }}>Tick receipts to delete several at once.</p>}
       {attention > 0 && (
         <div className="notice notice-warn" role="status">
-          {attention} {attention === 1 ? "receipt needs" : "receipts need"} a look. Open {attention === 1 ? "it" : "them"} to see why.
+          {attention} {attention === 1 ? "receipt needs" : "receipts need"} a look. <Link href="/app/review">Review {attention === 1 ? "it" : "them"}</Link>
         </div>
       )}
       {all.length === 0 ? (

@@ -315,3 +315,77 @@ describe("deleting receipts (POR-07, AUD-02)", () => {
     expect(await getDocument(db, owner, a.id)).toBeDefined();
   });
 });
+
+describe("fixing entries (POR-05, AUD-02)", () => {
+  const edit = {
+    supplier: "Island Produce", date: "2026-11-25", billNo: "45", category: "Food Cost", paymentStatus: "paid" as const,
+    subtotal: 40, vat: 7, total: 47,
+    lines: [{ description: "Tomatoes", quantity: 3, amount: 30 }, { description: "Onions", quantity: 2, amount: 10 }],
+  };
+
+  it("saves corrections, re-runs the checks and keeps the model's reading", async () => {
+    const { updateEntry, listEntries, entryStatus } = await import("@/lib/documents");
+    const d = await acceptUpload(db, owner, { name: "d.png", bytes: png });
+    const wrong = { ...islandProduce(), total: { value: 74, confidence: 0.5 } };
+    await processDocument(db, d.id, fake(wrong), today);
+    expect(entryStatus((await getDocument(db, owner, d.id))!).label).toBe("Needs a look");
+    await updateEntry(db, owner, d.id, edit);
+    const [e] = await listEntries(db, owner, clientId);
+    expect(entryStatus(e)).toEqual({ label: "Ready", tone: "ok", reasons: [] });
+    expect(e.total).toBe("47.00");
+    expect(e.category).toBe("Food Cost");
+    expect(e.paymentStatus).toBe("paid");
+    expect(e.lines.map((l) => l.description)).toEqual(["Tomatoes", "Onions"]);
+    expect(e.editedBy).toBe(owner.id);
+    const runs = await listExtractions(db, admin, d.id);
+    expect(runs).toHaveLength(1);
+    expect((runs[0].result as { total: { value: number } }).total.value).toBe(74); // the reading is unchanged
+    expect((await db.select().from(auditLog)).some((a) => a.action === "edit" && a.objectId === d.id)).toBe(true);
+  });
+
+  it("still flags what's wrong after an edit", async () => {
+    const { updateEntry, entryStatus } = await import("@/lib/documents");
+    const d = await acceptUpload(db, owner, { name: "d.png", bytes: png });
+    await processDocument(db, d.id, fake(islandProduce()), today);
+    await updateEntry(db, owner, d.id, { ...edit, total: 50 });
+    expect(entryStatus((await getDocument(db, owner, d.id))!).reasons).toContain("Subtotal and VAT don't add up to the total.");
+  });
+
+  it("lets the business fill in a receipt that couldn't be read", async () => {
+    const { updateEntry, entryStatus } = await import("@/lib/documents");
+    const d = await acceptUpload(db, owner, { name: "d.png", bytes: png });
+    for (let i = 0; i < 3; i++) await processDocument(db, d.id, fake("not json"), today);
+    expect((await getDocument(db, owner, d.id))!.status).toBe("failed");
+    await updateEntry(db, owner, d.id, edit);
+    const filled = (await getDocument(db, owner, d.id))!;
+    expect(filled.status).toBe("checking");
+    expect(entryStatus(filled).label).toBe("Ready");
+  });
+
+  it("can be marked as looking right, until it's edited again", async () => {
+    const { markLooksRight, updateEntry, entryStatus } = await import("@/lib/documents");
+    const d = await acceptUpload(db, owner, { name: "d.png", bytes: png });
+    await processDocument(db, d.id, fake({ ...islandProduce(), total: { value: 74, confidence: 0.5 } }), today);
+    await markLooksRight(db, owner, d.id);
+    expect(entryStatus((await getDocument(db, owner, d.id))!).label).toBe("Ready");
+    await updateEntry(db, owner, d.id, { ...edit, total: 50 });
+    expect(entryStatus((await getDocument(db, owner, d.id))!).label).toBe("Needs a look");
+  });
+
+  it("only the business can edit its own entries", async () => {
+    const { updateEntry, markLooksRight } = await import("@/lib/documents");
+    const d = await acceptUpload(db, owner, { name: "d.png", bytes: png });
+    await processDocument(db, d.id, fake(islandProduce()), today);
+    await expect(updateEntry(db, otherOwner, d.id, edit)).rejects.toBeInstanceOf(Forbidden);
+    await expect(markLooksRight(db, otherOwner, d.id)).rejects.toBeInstanceOf(Forbidden);
+    await expect(updateEntry(db, admin, d.id, edit)).rejects.toBeInstanceOf(Forbidden);
+  });
+
+  it("shows up to two reasons in a row, else a count", async () => {
+    const { rowReasons } = await import("@/components/app/format");
+    const r = (reasons: string[]) => rowReasons({ status: { label: "Needs a look", tone: "warn", reasons } });
+    expect(r([])).toBeNull();
+    expect(r(["A.", "B."])).toBe("A. · B.");
+    expect(r(["A.", "B.", "C."])).toBe("3 things need a look");
+  });
+});
