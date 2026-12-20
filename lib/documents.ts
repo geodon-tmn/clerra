@@ -9,7 +9,9 @@ import { prepareFile, uploadMime } from "./extract/prepare";
 import type { Provider } from "./extract/providers";
 import { parseExtraction } from "./extract/parse";
 import { finishExtraction, runExtraction } from "./extract/run";
-import type { Extraction } from "./extract/schema";
+import type { Extraction, Line } from "./extract/schema";
+import { runChecks } from "./extract/checks";
+import { z } from "zod";
 import { fileStore, sha256 } from "./files";
 
 export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
@@ -265,6 +267,7 @@ export async function processDocument(db: Database, documentId: string, provider
  * the model again. The saved model response is never changed (AUD-02).
  */
 export async function recheckDocument(db: Database, doc: Document) {
+  if (doc.entry) return applyReading(db, doc, doc.entry as Extraction, runChecks(doc.entry as Extraction, doc.createdAt));
   const [run] = await db
     .select({ raw: extractions.raw })
     .from(extractions)
@@ -303,6 +306,105 @@ export async function deleteDocuments(db: Database, user: User, ids: string[]): 
     await audit(db, { userId: user.id, clientId: d.clientId, objectType: "document", objectId: d.id, action: "delete", oldValue: { fileName: d.fileName, supplierName: d.supplierName, total: d.total, docDate: d.docDate } });
   }
   return mine.length;
+}
+
+/** What the business can correct on an entry (POR-05). Empty means "not on the receipt". */
+export const EntryEdit = z.object({
+  supplier: z.string().trim().max(200).nullable(),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Enter the date").nullable(),
+  billNo: z.string().trim().max(100).nullable(),
+  category: z.string().trim().max(200).nullable(),
+  paymentStatus: z.enum(["paid", "unpaid"]).nullable(),
+  subtotal: z.number().finite().nullable(),
+  vat: z.number().finite().nullable(),
+  total: z.number().finite().nullable(),
+  lines: z
+    .array(z.object({ description: z.string().trim().max(300), quantity: z.number().finite().nullable(), amount: z.number().finite().nullable() }))
+    .max(300),
+});
+export type EntryEdit = z.infer<typeof EntryEdit>;
+
+const BLANK: Extraction = {
+  is_receipt: true, document_type: "receipt", handwritten: false,
+  supplier: { value: null, confidence: 0 }, date: { value: null, confidence: 0 }, bill_no: { value: null, confidence: 0 },
+  currency: { value: "BBD", confidence: 1 }, payment_status: { value: null, confidence: 0 }, payment_method: { value: null, confidence: 0 },
+  subtotal: { value: null, confidence: 0 }, vat: { value: null, confidence: 0 }, total: { value: null, confidence: 0 },
+  suggested_category: { value: null, confidence: 0 }, lines: [], notes: null,
+};
+
+/** The entry as it stands: the business's corrected version, else the latest reading. */
+export async function currentExtraction(db: Database, doc: Document): Promise<Extraction | null> {
+  if (doc.entry) return doc.entry as Extraction;
+  const [run] = await db
+    .select({ result: extractions.result })
+    .from(extractions)
+    .where(and(eq(extractions.documentId, doc.id), isNotNull(extractions.result)))
+    .orderBy(desc(extractions.createdAt))
+    .limit(1);
+  return (run?.result as Extraction | undefined) ?? null;
+}
+
+const canEdit = (user: User, doc: Document) =>
+  !isStaffRole(user.role) && user.clientId === doc.clientId;
+
+/**
+ * Save the business's corrections to an entry (POR-05). What they enter counts as confirmed;
+ * the checks run again on it, so the flags show what's still wrong. The model's readings are
+ * kept unchanged (AUD-02), and the change is in the audit log. Works for a receipt that couldn't
+ * be read too: the business can fill it in by hand.
+ */
+export async function updateEntry(db: Database, user: User, id: string, edit: EntryEdit): Promise<Document> {
+  const [doc] = await db.select().from(documents).where(and(eq(documents.id, id), isNull(documents.deletedAt)));
+  if (!doc || !canSeeClient(user, doc.clientId) || !canEdit(user, doc)) throw new Forbidden();
+  if (doc.status === "received" || doc.status === "reading") throw new UploadError("This receipt is still being read. Try again in a moment.");
+  const before = (await currentExtraction(db, doc)) ?? BLANK;
+  const sure = <T,>(value: T | null) => ({ value: value === "" ? null : value, confidence: 1 });
+  const entry: Extraction = {
+    ...before,
+    is_receipt: true,
+    supplier: sure(edit.supplier),
+    date: sure(edit.date),
+    bill_no: sure(edit.billNo),
+    suggested_category: sure(edit.category),
+    payment_status: sure(edit.paymentStatus),
+    subtotal: sure(edit.subtotal),
+    vat: sure(edit.vat),
+    total: sure(edit.total),
+    lines: edit.lines
+      .filter((l) => l.description || l.amount !== null)
+      .map((l, i): Line => {
+        const old = before.lines[i];
+        return {
+          description: l.description,
+          quantity: l.quantity,
+          unit: old?.unit ?? null,
+          unit_price: old && old.amount === l.amount && old.quantity === l.quantity ? old.unit_price : null,
+          amount: l.amount,
+          tax_code: old?.tax_code ?? null,
+          tax_amount: old && old.amount === l.amount ? old.tax_amount : null,
+          confidence: 1,
+        };
+      }),
+  };
+  const flags = runChecks(entry, doc.createdAt);
+  await applyReading(db, doc, entry, flags);
+  const now = new Date();
+  const [saved] = await db
+    .update(documents)
+    .set({ entry, editedAt: now, editedBy: user.id, reviewedAt: null, reviewedBy: null, status: "checking", error: null })
+    .where(eq(documents.id, id))
+    .returning();
+  await audit(db, { userId: user.id, clientId: doc.clientId, objectType: "document", objectId: id, action: "edit", oldValue: before, newValue: entry });
+  return saved;
+}
+
+/** The business says an entry that was flagged looks right: it stops needing a look. */
+export async function markLooksRight(db: Database, user: User, id: string) {
+  const [doc] = await db.select().from(documents).where(and(eq(documents.id, id), isNull(documents.deletedAt)));
+  if (!doc || !canSeeClient(user, doc.clientId) || !canEdit(user, doc)) throw new Forbidden();
+  if (doc.status !== "checking") return;
+  await db.update(documents).set({ reviewedAt: new Date(), reviewedBy: user.id }).where(eq(documents.id, id));
+  await audit(db, { userId: user.id, clientId: doc.clientId, objectType: "document", objectId: id, action: "looks_right", newValue: attentionFlags(doc).map((f) => f.code) });
 }
 
 /** Bring back a receipt the business deleted. Admins only. */
@@ -368,9 +470,10 @@ export const attentionFlags = (d: Pick<Document, "flags">) => {
 export type EntryStatus = { label: string; tone: "muted" | "warn" | "ok" | "error"; reasons: string[] };
 
 /** Where an entry is up to, for the business owner. Entries appear in their table as soon as they're read. */
-export function entryStatus(d: Pick<Document, "status" | "flags">): EntryStatus {
+export function entryStatus(d: Pick<Document, "status" | "flags"> & { reviewedAt?: Date | null }): EntryStatus {
   if (d.status === "received" || d.status === "reading") return { label: "Reading…", tone: "muted", reasons: [] };
-  if (d.status === "failed") return { label: "Couldn't read", tone: "error", reasons: ["We couldn't read this one. We'll look at it and fill it in."] };
+  if (d.status === "failed") return { label: "Couldn't read", tone: "error", reasons: ["We couldn't read this one. Fill it in, or we'll look at it."] };
+  if (d.reviewedAt) return { label: "Ready", tone: "ok", reasons: [] };
   const reasons = [...new Set(attentionFlags(d).map(plainFlag))];
   return reasons.length ? { label: "Needs a look", tone: "warn", reasons } : { label: "Ready", tone: "ok", reasons: [] };
 }
@@ -424,7 +527,7 @@ export async function listEntries(db: Database, user: User, clientId: string, op
   docs.sort((a, b) => (key(a) === key(b) ? +b.createdAt - +a.createdAt : key(a) < key(b) ? 1 : -1));
   return docs.map((d) => ({
     ...d,
-    lines: (latest.get(d.id)?.lines ?? []).map((l) => ({ description: l.description, quantity: l.quantity, amount: l.amount, taxCode: l.tax_code })),
+    lines: (((d.entry as Extraction | null) ?? latest.get(d.id))?.lines ?? []).map((l) => ({ description: l.description, quantity: l.quantity, amount: l.amount, taxCode: l.tax_code })),
   }));
 }
 

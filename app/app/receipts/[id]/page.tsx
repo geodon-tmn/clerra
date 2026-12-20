@@ -2,6 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getDb } from "@/db";
 import { amount, toRow } from "@/components/app/entries";
+import { EntryEditor } from "@/components/app/EntryEditor";
+import { listImported } from "@/lib/clients";
 import { DeleteReceiptButton } from "@/components/app/DeleteReceiptButton";
 import { appContext } from "@/lib/app";
 import { listEntries } from "@/lib/documents";
@@ -11,8 +13,10 @@ export default async function Receipt({ params }: { params: Promise<{ id: string
   const { id } = await params;
   const { user, client } = await appContext();
   if (!/^[0-9a-f-]{36}$/i.test(id) || !client) notFound();
-  const entry = (await listEntries(await getDb(), user, client.id)).find((e) => e.id === id);
+  const db = await getDb();
+  const entry = (await listEntries(db, user, client.id)).find((e) => e.id === id);
   if (!entry) notFound();
+  const lists = await listImported(db, user, client.id);
   const r = toRow(entry);
   const isPdf = entry.mimeType === "application/pdf";
   const sent = entry.createdAt.toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "America/Barbados" });
@@ -31,30 +35,52 @@ export default async function Receipt({ params }: { params: Promise<{ id: string
           {r.duplicateOf && <Link href={`/app/receipts/${r.duplicateOf}`}>See the earlier receipt</Link>}
         </div>
       )}
+      {r.edited && r.status.label === "Ready" && <p className="muted small" style={{ margin: 0 }}>Corrected by you. The original reading is kept.</p>}
       {r.status.label === "Reading…" && <div className="notice" role="status">Reading this receipt. It fills in here in a moment.</div>}
 
       <div className="doc-detail">
         <section className="card stack" aria-labelledby="entry-h">
-          <h2 id="entry-h" style={{ margin: 0 }}>Entry</h2>
+          <div className="row-between">
+            <h2 id="entry-h" style={{ margin: 0 }}>Entry</h2>
+          </div>
+          {(() => {
+            const details = (
+              <>
           <dl className="facts">
-            <div><dt>Supplier</dt><dd>{r.supplier ?? "–"}</dd></div>
-            <div><dt>Date</dt><dd>{r.date ?? "–"}</dd></div>
-            <div><dt>Bill number</dt><dd>{r.billNo ?? "–"}</dd></div>
-            <div><dt>Category</dt><dd>{r.category ?? "–"}</dd></div>
-            <div><dt>Paid or unpaid</dt><dd>{r.paid ?? "–"}</dd></div>
-            <div><dt>Subtotal</dt><dd className="num">{r.subtotal !== null ? cur + amount(r.subtotal) : "–"}</dd></div>
-            <div><dt>VAT</dt><dd className="num">{r.vat !== null ? cur + amount(r.vat) : "–"}</dd></div>
-            <div className="facts-total"><dt>Total</dt><dd className="num">{r.total !== null ? cur + amount(r.total) : "–"}</dd></div>
-          </dl>
-          {r.lines.length > 0 && (
-            <>
-              <h3 style={{ margin: 0 }}>Items</h3>
-              <table className="lines">
-                <thead><tr><th scope="col">Item</th><th scope="col" className="r">Qty</th><th scope="col" className="r">Amount</th></tr></thead>
-                <tbody>{r.lines.map((l, i) => <tr key={i}><td>{l.description}</td><td className="r num">{l.quantity ?? ""}</td><td className="r num">{amount(l.amount)}</td></tr>)}</tbody>
-              </table>
-            </>
-          )}
+                  <div className={r.flagFields.includes("supplier") ? "fact-flagged" : undefined}><dt>Supplier</dt><dd>{r.supplier ?? "–"}</dd></div>
+                  <div className={r.flagFields.includes("date") ? "fact-flagged" : undefined}><dt>Date</dt><dd>{r.date ?? "–"}</dd></div>
+                  <div className={r.flagFields.includes("billNo") ? "fact-flagged" : undefined}><dt>Bill number</dt><dd>{r.billNo ?? "–"}</dd></div>
+                  <div><dt>Category</dt><dd>{r.category ?? "–"}</dd></div>
+                  <div><dt>Paid or unpaid</dt><dd>{r.paid ?? "–"}</dd></div>
+                  <div className={r.flagFields.includes("subtotal") ? "fact-flagged" : undefined}><dt>Subtotal</dt><dd className="num">{r.subtotal !== null ? cur + amount(r.subtotal) : "–"}</dd></div>
+                  <div className={r.flagFields.includes("vat") ? "fact-flagged" : undefined}><dt>VAT</dt><dd className="num">{r.vat !== null ? cur + amount(r.vat) : "–"}</dd></div>
+                  <div className={`facts-total${r.flagFields.includes("total") ? " fact-flagged" : ""}`}><dt>Total</dt><dd className="num">{r.total !== null ? cur + amount(r.total) : "–"}</dd></div>
+                </dl>
+                {r.lines.length > 0 && (
+                  <>
+                    <h3 style={{ margin: 0 }} className={r.flagFields.includes("lines") ? "tone-warn" : undefined}>Items{r.flagFields.includes("lines") ? ": check these" : ""}</h3>
+                    <table className="lines">
+                      <thead><tr><th scope="col">Item</th><th scope="col" className="r">Qty</th><th scope="col" className="r">Amount</th></tr></thead>
+                      <tbody>{r.lines.map((l, i) => <tr key={i}><td>{l.description}</td><td className="r num">{l.quantity ?? ""}</td><td className="r num">{amount(l.amount)}</td></tr>)}</tbody>
+                    </table>
+                  </>
+                )}
+              </>
+            );
+            return r.canEdit ? (
+              <EntryEditor
+                key={`${r.id}-${entry.updatedAt.getTime()}`}
+                row={r}
+                categories={lists.accounts.map((a) => a.fullName)}
+                suppliers={lists.suppliers.map((x) => x.name)}
+                startOpen={r.status.label === "Couldn't read"}
+              >
+                {details}
+              </EntryEditor>
+            ) : (
+              details
+            );
+          })()}
         </section>
 
         <section className="card doc-view" aria-labelledby="att-h">
