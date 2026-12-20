@@ -267,7 +267,7 @@ export async function processDocument(db: Database, documentId: string, provider
  * the model again. The saved model response is never changed (AUD-02).
  */
 export async function recheckDocument(db: Database, doc: Document) {
-  if (doc.entry) return applyReading(db, doc, doc.entry as Extraction, runChecks(doc.entry as Extraction, doc.createdAt));
+  if (doc.entry) return applyReading(db, doc, doc.entry as Extraction, checksForEntry(doc.entry as Extraction, doc.createdAt));
   const [run] = await db
     .select({ raw: extractions.raw })
     .from(extractions)
@@ -312,6 +312,8 @@ export async function deleteDocuments(db: Database, user: User, ids: string[]): 
 export const EntryEdit = z.object({
   supplier: z.string().trim().max(200).nullable(),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Enter the date").nullable(),
+  /** The receipt shows no date: record that, rather than leave the date "missing". */
+  noDate: z.boolean().default(false),
   billNo: z.string().trim().max(100).nullable(),
   category: z.string().trim().max(200).nullable(),
   paymentStatus: z.enum(["paid", "unpaid"]).nullable(),
@@ -322,7 +324,7 @@ export const EntryEdit = z.object({
     .array(z.object({ description: z.string().trim().max(300), quantity: z.number().finite().nullable(), amount: z.number().finite().nullable() }))
     .max(300),
 });
-export type EntryEdit = z.infer<typeof EntryEdit>;
+export type EntryEdit = z.input<typeof EntryEdit>;
 
 const BLANK: Extraction = {
   is_receipt: true, document_type: "receipt", handwritten: false,
@@ -353,7 +355,8 @@ const canEdit = (user: User, doc: Document) =>
  * kept unchanged (AUD-02), and the change is in the audit log. Works for a receipt that couldn't
  * be read too: the business can fill it in by hand.
  */
-export async function updateEntry(db: Database, user: User, id: string, edit: EntryEdit): Promise<Document> {
+export async function updateEntry(db: Database, user: User, id: string, input: EntryEdit): Promise<Document> {
+  const edit = EntryEdit.parse(input);
   const [doc] = await db.select().from(documents).where(and(eq(documents.id, id), isNull(documents.deletedAt)));
   if (!doc || !canSeeClient(user, doc.clientId) || !canEdit(user, doc)) throw new Forbidden();
   if (doc.status === "received" || doc.status === "reading") throw new UploadError("This receipt is still being read. Try again in a moment.");
@@ -363,7 +366,7 @@ export async function updateEntry(db: Database, user: User, id: string, edit: En
     ...before,
     is_receipt: true,
     supplier: sure(edit.supplier),
-    date: sure(edit.date),
+    date: edit.noDate ? { value: null, confidence: 1 } : edit.date ? sure(edit.date) : { value: null, confidence: 0 },
     bill_no: sure(edit.billNo),
     suggested_category: sure(edit.category),
     payment_status: sure(edit.paymentStatus),
@@ -386,7 +389,7 @@ export async function updateEntry(db: Database, user: User, id: string, edit: En
         };
       }),
   };
-  const flags = runChecks(entry, doc.createdAt);
+  const flags = checksForEntry(entry, doc.createdAt);
   await applyReading(db, doc, entry, flags);
   const now = new Date();
   const [saved] = await db
@@ -513,15 +516,24 @@ export type EntryStatus = { label: string; tone: "muted" | "warn" | "ok" | "erro
 
 /** Where an entry is up to, for the business owner. Entries appear in their table as soon as they're read. */
 export function entryStatus(d: Pick<Document, "status" | "flags"> & { reviewedAt?: Date | null }): EntryStatus {
-  if (d.status === "received" || d.status === "reading") return { label: "Reading…", tone: "muted", reasons: [] };
+  if (d.status === "received" || d.status === "reading") return { label: "Processing", tone: "muted", reasons: [] };
   if (d.status === "failed") return { label: "Couldn't read", tone: "error", reasons: ["We couldn't read this one. Fill it in, or we'll look at it."] };
   if (d.reviewedAt) return { label: "Ready", tone: "ok", reasons: [] };
   const reasons = [...new Set(attentionFlags(d).map(plainFlag))];
-  return reasons.length ? { label: "Needs a look", tone: "warn", reasons } : { label: "Ready", tone: "ok", reasons: [] };
+  return reasons.length ? { label: "Needs attention", tone: "error", reasons } : { label: "Ready", tone: "ok", reasons: [] };
 }
 
-export type EntryLine = { description: string; quantity: number | null; amount: number | null; taxCode: string | null };
-export type Entry = Document & { lines: EntryLine[] };
+export type EntryLine = { description: string; quantity: number | null; amount: number | null; taxCode: string | null; taxAmount: number | null; confidence: number };
+export type Entry = Document & { lines: EntryLine[]; noDate: boolean };
+
+/** The business confirmed the receipt shows no date: stored as date null with confidence 1. */
+export const confirmedNoDate = (e: Extraction | null | undefined) => !!e && e.date.value === null && e.date.confidence === 1;
+
+/** The checks for an entry the business edited: a date they confirmed isn't on the receipt isn't "missing". */
+export function checksForEntry(entry: Extraction, today: Date) {
+  const flags = runChecks(entry, today);
+  return confirmedNoDate(entry) ? flags.filter((f) => !(f.code === "MISSING_FIELD" && f.field === "date")) : flags;
+}
 
 /**
  * A business's entries: each read document with its line items from the latest reading, newest
@@ -569,7 +581,8 @@ export async function listEntries(db: Database, user: User, clientId: string, op
   docs.sort((a, b) => (key(a) === key(b) ? +b.createdAt - +a.createdAt : key(a) < key(b) ? 1 : -1));
   return docs.map((d) => ({
     ...d,
-    lines: (((d.entry as Extraction | null) ?? latest.get(d.id))?.lines ?? []).map((l) => ({ description: l.description, quantity: l.quantity, amount: l.amount, taxCode: l.tax_code })),
+    noDate: confirmedNoDate(d.entry as Extraction | null),
+    lines: (((d.entry as Extraction | null) ?? latest.get(d.id))?.lines ?? []).map((l) => ({ description: l.description, quantity: l.quantity, amount: l.amount, taxCode: l.tax_code, taxAmount: l.tax_amount, confidence: l.confidence })),
   }));
 }
 

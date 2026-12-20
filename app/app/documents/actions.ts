@@ -12,7 +12,7 @@ export async function deleteReceipts(ids: string[]): Promise<{ deleted: number; 
   try {
     const deleted = await deleteDocuments(await getDb(), user, Array.isArray(ids) ? ids.map(String) : []);
     revalidatePath("/app");
-    revalidatePath("/app/receipts");
+    revalidatePath("/app/documents");
     return { deleted };
   } catch (e) {
     if (e instanceof Forbidden) return { deleted: 0, error: "You can only delete receipts you sent. Ask the owner to delete the others." };

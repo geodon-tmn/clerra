@@ -11,6 +11,8 @@ export const role = pgEnum("role", ["admin", "reviewer", "owner", "staff"]);
 export const booksType = pgEnum("books_type", ["qbo", "qbd", "zoho", "csv", "xlsx"]);
 export const approvalMode = pgEnum("approval_mode", ["automatic", "client_approves"]);
 export const clientStatus = pgEnum("client_status", ["setting_up", "active", "paused"]);
+/** Pricing plans (BBD 39 / 69 / 119 for 25 / 75 / 150 documents a month). */
+export const plan = pgEnum("plan", ["starter", "growth", "pro"]);
 
 /** A business enrolled with Clerra (ADM-01). */
 export const clients = pgTable("clients", {
@@ -21,6 +23,7 @@ export const clients = pgTable("clients", {
   booksType: booksType("books_type").notNull().default("qbo"),
   approvalMode: approvalMode("approval_mode").notNull().default("client_approves"),
   status: clientStatus("status").notNull().default("setting_up"),
+  plan: plan("plan"),
   createdAt: created(),
   updatedAt: updated(),
 });

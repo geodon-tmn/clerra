@@ -23,8 +23,16 @@ export const ClientInput = z.object({
   currency: z.enum(["BBD", "USD"]),
   booksType: z.enum(["qbo", "qbd", "zoho", "csv", "xlsx"]),
   approvalMode: z.enum(["automatic", "client_approves"]),
+  plan: z.enum(["starter", "growth", "pro"]).nullable().default(null),
 });
-export type ClientInput = z.infer<typeof ClientInput>;
+export type ClientInput = z.input<typeof ClientInput>;
+
+/** Documents included each month on each plan. */
+export const PLANS = {
+  starter: { name: "Starter", documents: 25 },
+  growth: { name: "Growth", documents: 75 },
+  pro: { name: "Pro", documents: 150 },
+} as const;
 
 export const UserInput = z.object({
   name: z.string().trim().min(1, "Enter a name"),

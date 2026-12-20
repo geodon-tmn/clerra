@@ -23,6 +23,7 @@ function clientFromForm(f: FormData) {
     currency: f.get("currency"),
     booksType: f.get("booksType"),
     approvalMode: f.get("approvalMode"),
+    plan: f.get("plan") || null,
   });
 }
 

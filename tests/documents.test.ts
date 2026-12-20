@@ -224,7 +224,7 @@ describe("receipts as entries (POR-04, POR-07)", () => {
   it("shows a read receipt straight away as Ready, with its lines", async () => {
     const { listEntries, entryStatus } = await import("@/lib/documents");
     const doc = await acceptUpload(db, owner, { name: "a.png", bytes: png });
-    expect(entryStatus(doc).label).toBe("Reading…");
+    expect(entryStatus(doc).label).toBe("Processing");
     const clean = { ...islandProduce(), date: { value: "2026-11-25", confidence: 0.99 } };
     await processDocument(db, doc.id, fake(clean), today);
     const [e] = await listEntries(db, owner, clientId);
@@ -238,7 +238,7 @@ describe("receipts as entries (POR-04, POR-07)", () => {
   it("says in plain words why a receipt needs a look", async () => {
     const { entryStatus } = await import("@/lib/documents");
     const s = entryStatus({ status: "checking", flags: [{ code: "LOW_CONFIDENCE", field: "total", message: "x" }, { code: "VAT_INFERRED", message: "y" }, { code: "DUPLICATE_FILE", message: "z" }] });
-    expect(s.label).toBe("Needs a look");
+    expect(s.label).toBe("Needs attention");
     expect(s.reasons).toEqual(["The total was hard to read.", "You sent this exact file before."]);
     expect(entryStatus({ status: "checking", flags: [{ code: "VAT_INFERRED", message: "y" }] }).label).toBe("Ready");
     expect(entryStatus({ status: "failed", flags: [] }).label).toBe("Couldn't read");
@@ -328,7 +328,7 @@ describe("fixing entries (POR-05, AUD-02)", () => {
     const d = await acceptUpload(db, owner, { name: "d.png", bytes: png });
     const wrong = { ...islandProduce(), total: { value: 74, confidence: 0.5 } };
     await processDocument(db, d.id, fake(wrong), today);
-    expect(entryStatus((await getDocument(db, owner, d.id))!).label).toBe("Needs a look");
+    expect(entryStatus((await getDocument(db, owner, d.id))!).label).toBe("Needs attention");
     await updateEntry(db, owner, d.id, edit);
     const [e] = await listEntries(db, owner, clientId);
     expect(entryStatus(e)).toEqual({ label: "Ready", tone: "ok", reasons: [] });
@@ -369,7 +369,31 @@ describe("fixing entries (POR-05, AUD-02)", () => {
     await markLooksRight(db, owner, d.id);
     expect(entryStatus((await getDocument(db, owner, d.id))!).label).toBe("Ready");
     await updateEntry(db, owner, d.id, { ...edit, total: 50 });
-    expect(entryStatus((await getDocument(db, owner, d.id))!).label).toBe("Needs a look");
+    expect(entryStatus((await getDocument(db, owner, d.id))!).label).toBe("Needs attention");
+  });
+
+  it("accepts \"No date on this receipt\" without flagging the missing date", async () => {
+    const { updateEntry, listEntries, entryStatus } = await import("@/lib/documents");
+    const d = await acceptUpload(db, owner, { name: "d.png", bytes: png });
+    await processDocument(db, d.id, fake({ ...islandProduce(), date: { value: null, confidence: 0 } }), today);
+    expect(entryStatus((await getDocument(db, owner, d.id))!).label).toBe("Needs attention");
+    await updateEntry(db, owner, d.id, { ...edit, date: null });
+    expect(entryStatus((await getDocument(db, owner, d.id))!).label).toBe("Needs attention"); // still missing
+    await updateEntry(db, owner, d.id, { ...edit, date: "2026-11-25", noDate: true });
+    const [e] = await listEntries(db, owner, clientId);
+    expect(e.noDate).toBe(true);
+    expect(e.docDate).toBeNull(); // the date is cleared, not kept
+    expect(entryStatus(e)).toEqual({ label: "Ready", tone: "ok", reasons: [] });
+  });
+
+  it("shows everything, even what was read with low confidence", async () => {
+    const { listEntries, entryStatus } = await import("@/lib/documents");
+    const d = await acceptUpload(db, owner, { name: "d.png", bytes: png });
+    await processDocument(db, d.id, fake({ ...islandProduce(), total: { value: 47, confidence: 0.3 } }), today);
+    const [e] = await listEntries(db, owner, clientId);
+    expect(e.total).toBe("47.00");
+    expect(e.lines.length).toBeGreaterThan(0);
+    expect(entryStatus(e).tone).toBe("error");
   });
 
   it("only the business can edit its own entries", async () => {
@@ -383,10 +407,10 @@ describe("fixing entries (POR-05, AUD-02)", () => {
 
   it("shows up to two reasons in a row, else a count", async () => {
     const { rowReasons } = await import("@/components/app/format");
-    const r = (reasons: string[]) => rowReasons({ status: { label: "Needs a look", tone: "warn", reasons } });
+    const r = (reasons: string[]) => rowReasons({ status: { label: "Needs attention", tone: "warn", reasons } });
     expect(r([])).toBeNull();
     expect(r(["A.", "B."])).toBe("A. · B.");
-    expect(r(["A.", "B.", "C."])).toBe("3 things need a look");
+    expect(r(["A.", "B.", "C."])).toBe("3 things need attention");
   });
 });
 

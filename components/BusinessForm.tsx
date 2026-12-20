@@ -33,6 +33,15 @@ export function BusinessFields({ client, defaults }: { client?: Client; defaults
         </select>
         <span className="hint">The owner can change this later in the app.</span>
       </label>
+      <label>
+        Plan
+        <select name="plan" defaultValue={client?.plan ?? ""}>
+          <option value="">Not chosen yet</option>
+          <option value="starter">Starter: 25 documents a month</option>
+          <option value="growth">Growth: 75 documents a month</option>
+          <option value="pro">Pro: 150 documents a month</option>
+        </select>
+      </label>
       <label className="inline">
         <input type="checkbox" name="vatRegistered" defaultChecked={client?.vatRegistered ?? true} />
         VAT registered

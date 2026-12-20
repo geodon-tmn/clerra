@@ -142,7 +142,7 @@ export default function LabPage() {
           ))}
         </fieldset>
         <button className="primary" onClick={run} disabled={!file || selected.length === 0 || busy}>
-          {busy ? "Reading…" : "Read receipt"}
+          {busy ? "Processing" : "Read receipt"}
         </button>
         {error && <p className="error" role="alert">{error}</p>}
       </section>

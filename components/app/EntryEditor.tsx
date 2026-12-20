@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { looksRight, saveEntry } from "@/app/app/receipts/actions";
+import { looksRight, saveEntry } from "@/app/app/documents/actions";
 import { amount, type EntryRow } from "./format";
 
 type LineDraft = { description: string; quantity: string; amount: string };
@@ -41,6 +41,7 @@ export function EntryEditor({
   const [f, setF] = useState({
     supplier: row.supplier ?? "",
     date: row.dateIso ?? "",
+    noDate: row.noDate,
     billNo: row.billNo ?? "",
     category: row.category ?? "",
     paymentStatus: row.paymentStatus ?? "",
@@ -52,7 +53,7 @@ export function EntryEditor({
     row.lines.map((l) => ({ description: l.description, quantity: l.quantity === null ? "" : String(l.quantity), amount: toText(l.amount) })),
   );
   const flagged = new Set(row.flagFields);
-  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
+  const set = (k: Exclude<keyof typeof f, "noDate">) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
   const cls = (k: string) => (flagged.has(k) || fieldErrors[k] ? "field flagged" : "field");
 
   const sub = toNum(f.subtotal), vat = toNum(f.vat), tot = toNum(f.total);
@@ -74,7 +75,8 @@ export function EntryEditor({
     try {
       const res = await saveEntry(row.id, {
         supplier: f.supplier.trim() || null,
-        date: f.date || null,
+        date: f.noDate ? null : f.date || null,
+        noDate: f.noDate,
         billNo: f.billNo.trim() || null,
         category: f.category.trim() || null,
         paymentStatus: f.paymentStatus === "paid" || f.paymentStatus === "unpaid" ? f.paymentStatus : null,
@@ -109,7 +111,7 @@ export function EntryEditor({
     }
   };
 
-  const needsLook = row.status.label === "Needs a look";
+  const needsLook = row.status.label === "Needs attention";
 
   if (!open) {
     return (
@@ -148,11 +150,15 @@ export function EntryEditor({
           <input value={f.supplier} onChange={set("supplier")} list="supplier-list" autoComplete="off" />
           {hint("supplier", "Check the supplier")}
         </label>
-        <label className={cls("date")}>
-          Date
-          <input type="date" value={f.date} onChange={set("date")} />
-          {hint("date", "Check the date")}
-        </label>
+        <div className={f.noDate ? "field" : cls("date")}>
+          <label htmlFor={`date-${row.id}`}>Date</label>
+          <input id={`date-${row.id}`} type="date" value={f.noDate ? "" : f.date} onChange={set("date")} disabled={f.noDate} />
+          <label className="no-date">
+            <input type="checkbox" checked={f.noDate} onChange={(e) => setF({ ...f, noDate: e.target.checked, date: e.target.checked ? "" : f.date })} />
+            No date on this receipt
+          </label>
+          {!f.noDate && hint("date", "Enter the date, or tick \"No date on this receipt\"")}
+        </div>
         <label className={cls("billNo")}>
           Bill or receipt number
           <input value={f.billNo} onChange={set("billNo")} autoComplete="off" />
