@@ -389,3 +389,47 @@ describe("fixing entries (POR-05, AUD-02)", () => {
     expect(r(["A.", "B.", "C."])).toBe("3 things need a look");
   });
 });
+
+describe("second chance for receipts that couldn't be read (EXT-03)", () => {
+  it("reads a failed receipt from its saved reply with the improved reader, without calling the model", async () => {
+    const { salvageFailed, entryStatus } = await import("@/lib/documents");
+    const d = await acceptUpload(db, owner, { name: "d.png", bytes: png });
+    // A reply the old reader refused: a day-first date and text amounts.
+    const loose = { ...islandProduce(), date: { value: "25/11/2026", confidence: 0.9 }, total: { value: "$47.00", confidence: 0.95 } };
+    for (let i = 0; i < 3; i++) await processDocument(db, d.id, fake(loose), today);
+    // With the improved reader it reads first time; to test the second chance, mark it as failed by the old reader.
+    await db.update(documents).set({ status: "failed", checksVersion: 0, attempts: 3 });
+    const runsBefore = (await listExtractions(db, admin, d.id)).length;
+    expect(await salvageFailed(db)).toBe(1);
+    const doc = (await getDocument(db, owner, d.id))!;
+    expect(doc.status).toBe("checking");
+    expect(doc.docDate).toBe("2026-11-25");
+    expect(doc.total).toBe("47.00");
+    expect(entryStatus(doc).label).not.toBe("Couldn't read");
+    const runs = await listExtractions(db, admin, d.id);
+    expect(runs).toHaveLength(runsBefore + 1); // a new record; earlier ones kept
+    expect(runs[0].inputTokens).toBe(0);
+  });
+
+  it("gives a failed receipt whose replies still don't read one more try with the model", async () => {
+    const { salvageFailed } = await import("@/lib/documents");
+    const d = await acceptUpload(db, owner, { name: "d.png", bytes: png });
+    for (let i = 0; i < 3; i++) await processDocument(db, d.id, fake("I can't read this"), today);
+    await db.update(documents).set({ checksVersion: 0 });
+    expect(await salvageFailed(db)).toBe(0);
+    const doc = (await getDocument(db, owner, d.id))!;
+    expect(doc.status).toBe("received");
+    await processDocument(db, d.id, fake(islandProduce()), today);
+    expect((await getDocument(db, owner, d.id))!.status).toBe("checking");
+    expect(await salvageFailed(db)).toBe(0); // only once
+  });
+
+  it("doesn't repeat a reply that was cut off for being too long, and says so", async () => {
+    const { runExtraction } = await import("@/lib/extract/run");
+    let calls = 0;
+    const cut = { id: "fake", model: "fake-1", async call() { calls++; return { text: '{"is_receipt": true, "lines": [', inputTokens: 1, outputTokens: 16000, cutOff: true }; } };
+    const res = await runExtraction(cut, { name: "a.png", mimeType: "image/jpeg", base64: "x" });
+    expect(calls).toBe(1);
+    expect(res.error).toMatch(/cut off/);
+  });
+});

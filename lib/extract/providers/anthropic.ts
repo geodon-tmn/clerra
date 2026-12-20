@@ -27,11 +27,12 @@ export function anthropicProvider(): Provider | null {
         content: i === 0 ? [fileBlock, { type: "text", text: t.text }] : t.text,
       }));
 
-      const res = await client.messages.create({ model, max_tokens: 4096, system, messages });
+      // Long receipts with many lines need room: a reply cut off mid-way can't be used.
+      const res = await client.messages.create({ model, max_tokens: 16000, system, messages });
       const text = res.content
         .map((b) => (b.type === "text" ? b.text : ""))
         .join("");
-      return { text, inputTokens: res.usage.input_tokens, outputTokens: res.usage.output_tokens };
+      return { text, inputTokens: res.usage.input_tokens, outputTokens: res.usage.output_tokens, cutOff: res.stop_reason === "max_tokens" };
     },
   };
 }

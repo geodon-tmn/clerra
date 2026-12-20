@@ -12,6 +12,8 @@ export type ModelCall = {
   text: string;
   inputTokens: number;
   outputTokens: number;
+  /** The model stopped because it hit the reply length limit, so the reply is incomplete. */
+  cutOff?: boolean;
 };
 
 export interface Provider {

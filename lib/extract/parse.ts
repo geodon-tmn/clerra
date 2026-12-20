@@ -1,3 +1,4 @@
+import { normalizeReply } from "./normalize";
 import { Extraction } from "./schema";
 
 export type ParseResult =
@@ -24,7 +25,7 @@ export function parseExtraction(text: string): ParseResult {
   } catch (e) {
     return { ok: false, error: `invalid JSON: ${(e as Error).message}` };
   }
-  const result = Extraction.safeParse(value);
+  const result = Extraction.safeParse(normalizeReply(value));
   if (!result.success) {
     const issues = result.error.issues
       .slice(0, 5)

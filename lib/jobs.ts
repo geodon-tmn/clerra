@@ -1,7 +1,7 @@
 import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { documents } from "@/db/schema";
-import { MAX_ATTEMPTS, processDocument } from "./documents";
+import { MAX_ATTEMPTS, processDocument, salvageFailed } from "./documents";
 import { configuredProviders, type Provider } from "./extract/providers";
 
 /**
@@ -63,6 +63,7 @@ function pump() {
  */
 export async function resumeWaiting() {
   const db = await getDb();
+  await salvageFailed(db);
   const now = Date.now();
   const rows = await db
     .select({ id: documents.id })

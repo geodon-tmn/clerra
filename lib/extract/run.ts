@@ -65,6 +65,10 @@ export async function runExtraction(provider: Provider, file: PreparedFile, toda
         error = null;
         break;
       }
+      if (res.cutOff) {
+        error = "The reply was too long and was cut off before it finished.";
+        break;
+      }
       error = parsed.error;
       turns.push({ role: "assistant", text: res.text }, { role: "user", text: RETRY_PROMPT(parsed.error) });
     } catch (e) {

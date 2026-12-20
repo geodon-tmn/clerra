@@ -169,7 +169,7 @@ const summaryOf = (e: Extraction) => ({
 });
 
 /** Bump when the checks or the VAT working-out change: saved readings are re-checked, without calling the model. */
-export const CHECKS_VERSION = 2;
+export const CHECKS_VERSION = 3;
 /** Readings tried before a document is marked "Couldn't read". */
 export const MAX_ATTEMPTS = 3;
 const NO_MODEL = "Waiting for the AI model to be set up (ANTHROPIC_API_KEY and ANTHROPIC_MODEL in Secrets).";
@@ -414,6 +414,48 @@ export async function restoreDocument(db: Database, user: User, id: string) {
   if (!doc?.deletedAt) return;
   await db.update(documents).set({ deletedAt: null, deletedBy: null }).where(eq(documents.id, id));
   await audit(db, { userId: user.id, clientId: doc.clientId, objectType: "document", objectId: id, action: "restore" });
+}
+
+/**
+ * Give documents that couldn't be read a second chance after the reader improves (EXT-03). First,
+ * the saved replies are read again with the current reader, without calling the model: one that
+ * now reads is saved as a new extraction (the earlier ones are kept, AUD-02). If none reads, the
+ * document gets one more attempt with the model. Runs once per document per CHECKS_VERSION.
+ */
+export async function salvageFailed(db: Database, limit = 20) {
+  const rows = await db
+    .select()
+    .from(documents)
+    .where(and(eq(documents.status, "failed"), lt(documents.checksVersion, CHECKS_VERSION), isNull(documents.deletedAt), isNull(documents.entry)))
+    .limit(limit);
+  let read = 0;
+  for (const doc of rows) {
+    const runs = await db.select().from(extractions).where(eq(extractions.documentId, doc.id)).orderBy(desc(extractions.createdAt));
+    let saved = false;
+    for (const run of runs) {
+      for (const text of [...(run.raw ?? [])].reverse()) {
+        const parsed = parseExtraction(text);
+        if (!parsed.ok) continue;
+        const { extraction, inferred, flags } = finishExtraction(parsed.data, doc.createdAt);
+        await db.insert(extractions).values({
+          documentId: doc.id, clientId: doc.clientId, provider: run.provider, model: run.model, promptVersion: run.promptVersion,
+          raw: [text], result: extraction, inferred, flags, error: null, inputTokens: 0, outputTokens: 0, costUsd: "0", ms: 0,
+        });
+        await applyReading(db, doc, extraction, flags);
+        saved = true;
+        read++;
+        break;
+      }
+      if (saved) break;
+    }
+    if (!saved) {
+      await db
+        .update(documents)
+        .set({ status: "received", attempts: MAX_ATTEMPTS - 1, checksVersion: CHECKS_VERSION, error: "Trying again with the improved reader." })
+        .where(eq(documents.id, doc.id));
+    }
+  }
+  return read;
 }
 
 /** Put a failed document back in the queue. Clerra staff only. */
