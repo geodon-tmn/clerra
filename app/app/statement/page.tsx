@@ -19,11 +19,11 @@ const matches = (r: EntryRow, q: string) =>
 export default async function Statement({ searchParams }: { searchParams: Promise<{ month?: string; view?: string; q?: string }> }) {
   const { user, client } = await appContext();
   const sp = await searchParams;
-  const month = pickMonth(sp.month);
+  const month = pickMonth(sp.month, true);
   const view = sp.view === "bills" ? "bills" : "lines";
   const q = sp.q?.trim().toLowerCase() ?? "";
   const all = client ? (await listEntries(await getDb(), user, client.id)).map(toRow) : [];
-  const bills = all.filter((r) => r.month === month && (!q || matches(r, q)));
+  const bills = all.filter((r) => (month === "all" || r.month === month) && (!q || matches(r, q)));
   const lineCount = bills.reduce((n, r) => n + Math.max(1, r.lines.length), 0);
   const bbd = bills.filter((r) => r.currency === "BBD");
   const sum = (k: "subtotal" | "vat" | "total") => bbd.reduce((t, r) => t + (r[k] ?? 0), 0);
@@ -41,7 +41,7 @@ export default async function Statement({ searchParams }: { searchParams: Promis
       <header className="page-head">
         <div className="title-row">
           <h1 className="page-title">Purchase statement</h1>
-          <MonthPicker months={monthOptions(all.map((r) => r.month))} value={month} />
+          <MonthPicker months={monthOptions(all.map((r) => r.month))} value={month} allowAll />
         </div>
         <Link href="/app/exports" className="btn btn-primary">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M12 15V4M7 9l5-5 5 5M4 20h16" /></svg>
@@ -74,7 +74,7 @@ export default async function Statement({ searchParams }: { searchParams: Promis
         </form>
 
         {bills.length === 0 ? (
-          <p className="empty" style={{ margin: 0 }}>{q ? "Nothing matches." : "No bills for this month yet."}</p>
+          <p className="empty" style={{ margin: 0 }}>{q ? "Nothing matches." : month === "all" ? "No bills yet." : "No bills for this month yet."}</p>
         ) : (
           <div className="table-scroll">
             {view === "lines" ? (
