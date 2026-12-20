@@ -35,7 +35,10 @@ export default async function Businesses({ searchParams }: { searchParams: Promi
                 <Link href={`/admin/businesses/${c.id}`} className="item">
                   <div className="row-between">
                     <strong>{c.name}</strong>
-                    <span className={STATUS[c.status].cls}>{STATUS[c.status].label}</span>
+                    <span style={{ display: "inline-flex", gap: 6 }}>
+                      {c.managedReview && <span className="badge badge-info">Outsourced review</span>}
+                      <span className={STATUS[c.status].cls}>{STATUS[c.status].label}</span>
+                    </span>
                   </div>
                   <div className="muted small" style={{ marginTop: 4 }}>
                     {BOOKS[c.booksType]} · {c.people} {c.people === 1 ? "person" : "people"} · {c.suppliers} suppliers · {c.accounts} accounts · {c.taxCodes} tax codes

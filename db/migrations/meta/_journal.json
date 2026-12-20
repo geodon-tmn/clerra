@@ -64,6 +64,13 @@
       "when": 1797800585912,
       "tag": "0008_client_plan",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797809630765,
+      "tag": "0009_client_managed_review",
+      "breakpoints": true
     }
   ]
 }

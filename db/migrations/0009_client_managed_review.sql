@@ -1,0 +1,1 @@
+ALTER TABLE "clients" ADD COLUMN "managed_review" boolean DEFAULT false NOT NULL;

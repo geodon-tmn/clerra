@@ -24,6 +24,7 @@ function clientFromForm(f: FormData) {
     booksType: f.get("booksType"),
     approvalMode: f.get("approvalMode"),
     plan: f.get("plan") || null,
+    managedReview: f.get("managedReview") === "on",
   });
 }
 

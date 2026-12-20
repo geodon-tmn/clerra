@@ -4,7 +4,7 @@ import { getDb } from "@/db";
 import { BusinessFields, Notices } from "@/components/BusinessForm";
 import { requireUser } from "@/lib/auth";
 import { getClient, listImported, listPeople, readiness } from "@/lib/clients";
-import { countDocuments } from "@/lib/documents";
+import { countDocuments, entryStatus, listEntries } from "@/lib/documents";
 import type { ImportKind } from "@/lib/imports";
 import { STARTER_KINDS } from "@/lib/starter-chart";
 import {
@@ -50,7 +50,8 @@ export default async function Business({ params, searchParams }: { params: Promi
   if (!client) notFound();
   const isAdmin = user.role === "admin";
   const step = STEPS.some((s) => s.id === q.step) ? q.step! : "details";
-  const [people, lists, ready, docCount] = await Promise.all([listPeople(db, user, id), listImported(db, user, id), readiness(db, user, id), countDocuments(db, user, id)]);
+  const [people, lists, ready, docCount, entries] = await Promise.all([listPeople(db, user, id), listImported(db, user, id), readiness(db, user, id), countDocuments(db, user, id), listEntries(db, user, id)]);
+  const attention = entries.filter((e) => ["Needs attention", "Couldn't read"].includes(entryStatus(e).label)).length;
   const done: Record<string, boolean> = {
     details: true,
     people: ready.owners > 0,
@@ -76,6 +77,22 @@ export default async function Business({ params, searchParams }: { params: Promi
         </span>
       </div>
       <Link href={`/admin/businesses/${id}/documents`} className="btn" style={{ alignSelf: "flex-start" }}>Documents ({docCount})</Link>
+
+      <section className={`card review-card${client.managedReview ? " on" : ""}`} aria-labelledby="review-h">
+        <div>
+          <h2 id="review-h" style={{ margin: 0, fontSize: 18 }}>Outsourced review {client.managedReview ? <span className="badge">On</span> : <span className="badge badge-muted">Off</span>}</h2>
+          <p className="muted small" style={{ margin: "4px 0 0" }}>
+            {client.managedReview
+              ? `Clerra fixes what needs attention for ${client.name}. ${attention === 0 ? "Nothing needs attention right now." : `${attention} ${attention === 1 ? "document needs" : "documents need"} attention.`}`
+              : "When a business outsources fixing its receipts and invoices to Clerra, turn this on in the business details below. You can then open their statement to review and correct entries."}
+          </p>
+        </div>
+        {client.managedReview && (
+          <form action={`/admin/businesses/${id}/open`} method="post">
+            <button type="submit" className="btn btn-primary">Open their statement</button>
+          </form>
+        )}
+      </section>
 
       <nav aria-label="Setup steps">
         <ol className="steps">

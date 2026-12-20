@@ -10,7 +10,7 @@ import { monthOptions, pickMonth } from "@/lib/months";
 
 /** Every document the business has sent, with what was read and the receipt attached (POR-04, POR-07). */
 export default async function Documents({ searchParams }: { searchParams: Promise<{ month?: string; q?: string; deleted?: string }> }) {
-  const { user, client } = await appContext();
+  const { user, client, acting } = await appContext();
   const sp = await searchParams;
   const month = pickMonth(sp.month ?? "all", true);
   const q = sp.q?.trim() || undefined;
@@ -43,14 +43,14 @@ export default async function Documents({ searchParams }: { searchParams: Promis
             <input name="q" type="search" placeholder="Search supplier, bill number or amount" defaultValue={q ?? ""} />
           </label>
           {q && <Link href={month === "all" ? "/app/documents" : `/app/documents?month=${month}`} className="btn btn-quiet">Clear</Link>}
-          {rows.length > 0 && <span className="muted small tools-hint">Tick documents to delete several at once.</span>}
+          {rows.length > 0 && !acting && <span className="muted small tools-hint">Tick documents to delete several at once.</span>}
         </form>
         {all.length === 0 ? (
           <p className="empty" style={{ margin: 0 }}>Nothing yet. Use Upload documents to send your first receipts and bills.</p>
         ) : rows.length === 0 ? (
           <p className="empty" style={{ margin: 0 }}>No documents match. <Link href="/app/documents">Show all</Link></p>
         ) : (
-          <EntriesTable rows={rows} selectable />
+          <EntriesTable rows={rows} selectable={!acting} />
         )}
       </section>
     </>

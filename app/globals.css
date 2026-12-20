@@ -540,3 +540,11 @@ table.recent-table, table.statement { width: 100%; border-collapse: collapse; fo
   .page-title { font-size: 30px; }
 }
 @media (min-width: 600px) { .biz-pill { flex: none; max-width: 260px; } }
+
+/* Outsourced review: Clerra staff working in a business's app */
+.acting-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; padding: 8px 16px; background: #1d4f91; color: #fff; font-size: 14px; }
+.acting-bar .btn { background: #fff; color: #1d4f91; min-height: 36px; border-color: #fff; }
+@media (min-width: 1024px) { .acting-bar { padding: 8px 32px; } }
+.review-card { display: flex; align-items: center; justify-content: space-between; gap: 12px 20px; flex-wrap: wrap; }
+.review-card.on { border-color: #1d4f91; box-shadow: inset 4px 0 0 #1d4f91; }
+.badge-info { background: #e8f0fb; color: #1d4f91; }

@@ -27,6 +27,8 @@ export type EntryRow = {
   lines: EntryLine[];
   /** The business confirmed the receipt has no date. */
   noDate: boolean;
+  /** Corrected or confirmed by Clerra (outsourced review). */
+  byClerra: boolean;
   /** When it was sent, ISO, for sorting by most recent. */
   sentAt: string;
   /** How it arrived: "upload", "whatsapp" or "email". */

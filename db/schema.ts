@@ -24,6 +24,8 @@ export const clients = pgTable("clients", {
   approvalMode: approvalMode("approval_mode").notNull().default("client_approves"),
   status: clientStatus("status").notNull().default("setting_up"),
   plan: plan("plan"),
+  /** Clerra fixes documents that need attention for this business (outsourced review). Set by an admin. */
+  managedReview: boolean("managed_review").notNull().default(false),
   createdAt: created(),
   updatedAt: updated(),
 });

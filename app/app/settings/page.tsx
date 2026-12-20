@@ -6,6 +6,7 @@ const BOOKS: Record<string, string> = { qbo: "QuickBooks Online", qbd: "QuickBoo
 /** The person, their business, plan, and how to get help. */
 export default async function Settings() {
   const { user, client } = await appContext();
+  const managed = client?.managedReview;
   const plan = client?.plan ? PLANS[client.plan] : null;
   const wa = process.env.WHATSAPP_NUMBER?.replace(/\D/g, "");
   const support = process.env.SUPPORT_EMAIL?.trim();
@@ -29,6 +30,7 @@ export default async function Settings() {
             <div><dt>Books</dt><dd>{BOOKS[client?.booksType ?? "qbo"]}</dd></div>
             <div><dt>Currency</dt><dd>{client?.currency}</dd></div>
             <div><dt>VAT registered</dt><dd>{client?.vatRegistered ? "Yes" : "No"}</dd></div>
+            <div><dt>Outsourced review</dt><dd>{managed ? "On: Clerra fixes what needs attention" : "Off"}</dd></div>
           </dl>
         </section>
         <section className="card" id="plan" aria-labelledby="plan-h">

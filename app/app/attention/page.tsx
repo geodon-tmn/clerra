@@ -10,7 +10,7 @@ import { listEntries } from "@/lib/documents";
  * Review button to fix it or say it looks right.
  */
 export default async function Attention() {
-  const { user, client } = await appContext();
+  const { user, client, acting } = await appContext();
   const rows = client ? (await listEntries(await getDb(), user, client.id)).map(toRow) : [];
   const todo = rows.filter(needsAttention);
   return (
@@ -21,6 +21,9 @@ export default async function Attention() {
           <p className="page-sub">Documents we couldn&rsquo;t read fully, or where something doesn&rsquo;t add up. Fix them, or tell us they look right.</p>
         </div>
       </header>
+      {client?.managedReview && !acting && todo.length > 0 && (
+        <div className="notice notice-ok" role="status">Clerra reviews these for you as part of your service. You can still fix any yourself.</div>
+      )}
       {todo.length === 0 ? (
         <div className="card empty">
           All clear. Nothing needs your attention.{rows.length > 0 && <> <Link href="/app/documents">See all documents</Link></>}

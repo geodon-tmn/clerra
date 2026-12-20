@@ -46,6 +46,10 @@ export function BusinessFields({ client, defaults }: { client?: Client; defaults
         <input type="checkbox" name="vatRegistered" defaultChecked={client?.vatRegistered ?? true} />
         VAT registered
       </label>
+      <label className="inline">
+        <input type="checkbox" name="managedReview" defaultChecked={client?.managedReview ?? false} />
+        Outsourced review: Clerra fixes what needs attention
+      </label>
     </>
   );
 }

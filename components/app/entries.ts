@@ -44,6 +44,7 @@ export function toRow(e: Entry): EntryRow {
     noDate: e.noDate,
     source: e.channel,
     sentAt: e.createdAt.toISOString(),
+    byClerra: e.byClerra,
     month: (e.docDate ?? e.createdAt.toLocaleDateString("en-CA", { timeZone: "America/Barbados" })).slice(0, 7),
     isImage: e.mimeType.startsWith("image/"),
     fileKind: e.mimeType === "application/pdf" ? "PDF" : e.mimeType === "text/csv" ? "CSV" : e.mimeType.startsWith("image/") ? "Photo" : "Excel",
