@@ -24,6 +24,7 @@ export const ClientInput = z.object({
   booksType: z.enum(["qbo", "qbd", "zoho", "csv", "xlsx"]),
   approvalMode: z.enum(["automatic", "client_approves"]),
   plan: z.enum(["starter", "growth", "pro"]).nullable().default(null),
+  managedReview: z.boolean().default(false),
 });
 export type ClientInput = z.input<typeof ClientInput>;
 

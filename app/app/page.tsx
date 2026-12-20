@@ -30,7 +30,7 @@ const Stat = ({ icon, label, value, tone, href }: { icon: React.ReactNode; label
 
 /** Home: what needs attention, what's ready, adding documents, and the latest ones (POR-01). */
 export default async function AppHome({ searchParams }: { searchParams: Promise<{ month?: string }> }) {
-  const { user, client } = await appContext();
+  const { user, client, acting } = await appContext();
   void resumeWaiting().catch(() => {});
   const month = pickMonth((await searchParams).month);
   const rows = client ? (await listEntries(await getDb(), user, client.id)).map(toRow) : [];
@@ -45,7 +45,7 @@ export default async function AppHome({ searchParams }: { searchParams: Promise<
     <>
       <header className="page-head">
         <div>
-          <h1 className="page-title">{greeting()}, {first}.</h1>
+          <h1 className="page-title">{acting ? client?.name : `${greeting()}, ${first}.`}</h1>
           <p className="page-sub">
             {attention.length ? `${attention.length} ${attention.length === 1 ? "document needs" : "documents need"} your attention.` : "Nothing needs your attention."}{" "}
             {ready} {ready === 1 ? "is" : "are"} ready to export.
@@ -67,7 +67,7 @@ export default async function AppHome({ searchParams }: { searchParams: Promise<
         <Stat icon={I.ready} label="Ready to export" value={ready} href="/app/statement" />
       </div>
 
-      <div className="home-grid">
+      <div className={acting ? "" : "home-grid"}>
         <section className="card attn-card" aria-labelledby="attn-h">
           <h2 id="attn-h" className="card-title">
             <span className="attn-icon" aria-hidden="true">!</span> Needs your attention
@@ -96,10 +96,10 @@ export default async function AppHome({ searchParams }: { searchParams: Promise<
           {attention.length > 5 && <Link href="/app/attention" className="small">See all {attention.length}</Link>}
         </section>
 
-        <section className="card add-card" aria-labelledby="add-h">
+        {!acting && <section className="card add-card" aria-labelledby="add-h">
           <h2 id="add-h" className="card-title">Add documents</h2>
           {inactive ? <p className="muted" style={{ margin: 0 }}>You&rsquo;ll be able to send documents once your account is active.</p> : <Uploader light />}
-        </section>
+        </section>}
       </div>
 
       <section className="card card-flush" aria-labelledby="recent-h">

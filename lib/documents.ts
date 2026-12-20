@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, desc, eq, inArray, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
 import type { Database } from "@/db";
-import { clients, documents, extractions, type Document, type User } from "@/db/schema";
+import { clients, documents, extractions, users, type Document, type User } from "@/db/schema";
 import { audit } from "./audit";
 import { canSeeClient, isStaffRole } from "./auth/core";
 import { Forbidden, getSettings } from "./clients";
@@ -346,8 +346,15 @@ export async function currentExtraction(db: Database, doc: Document): Promise<Ex
   return (run?.result as Extraction | undefined) ?? null;
 }
 
-const canEdit = (user: User, doc: Document) =>
-  !isStaffRole(user.role) && user.clientId === doc.clientId;
+/**
+ * The business's own people can correct their entries. Clerra staff can too, but only for a
+ * business that has outsourced review to Clerra (managed review); their changes are logged as theirs.
+ */
+async function canEdit(db: Database, user: User, doc: Document) {
+  if (!isStaffRole(user.role)) return user.clientId === doc.clientId;
+  const [c] = await db.select({ managed: clients.managedReview }).from(clients).where(eq(clients.id, doc.clientId));
+  return c?.managed === true;
+}
 
 /**
  * Save the business's corrections to an entry (POR-05). What they enter counts as confirmed;
@@ -358,7 +365,7 @@ const canEdit = (user: User, doc: Document) =>
 export async function updateEntry(db: Database, user: User, id: string, input: EntryEdit): Promise<Document> {
   const edit = EntryEdit.parse(input);
   const [doc] = await db.select().from(documents).where(and(eq(documents.id, id), isNull(documents.deletedAt)));
-  if (!doc || !canSeeClient(user, doc.clientId) || !canEdit(user, doc)) throw new Forbidden();
+  if (!doc || !canSeeClient(user, doc.clientId) || !(await canEdit(db, user, doc))) throw new Forbidden();
   if (doc.status === "received" || doc.status === "reading") throw new UploadError("This receipt is still being read. Try again in a moment.");
   const before = (await currentExtraction(db, doc)) ?? BLANK;
   const sure = <T,>(value: T | null) => ({ value: value === "" ? null : value, confidence: 1 });
@@ -404,7 +411,7 @@ export async function updateEntry(db: Database, user: User, id: string, input: E
 /** The business says an entry that was flagged looks right: it stops needing a look. */
 export async function markLooksRight(db: Database, user: User, id: string) {
   const [doc] = await db.select().from(documents).where(and(eq(documents.id, id), isNull(documents.deletedAt)));
-  if (!doc || !canSeeClient(user, doc.clientId) || !canEdit(user, doc)) throw new Forbidden();
+  if (!doc || !canSeeClient(user, doc.clientId) || !(await canEdit(db, user, doc))) throw new Forbidden();
   if (doc.status !== "checking") return;
   await db.update(documents).set({ reviewedAt: new Date(), reviewedBy: user.id }).where(eq(documents.id, id));
   await audit(db, { userId: user.id, clientId: doc.clientId, objectType: "document", objectId: id, action: "looks_right", newValue: attentionFlags(doc).map((f) => f.code) });
@@ -524,7 +531,12 @@ export function entryStatus(d: Pick<Document, "status" | "flags"> & { reviewedAt
 }
 
 export type EntryLine = { description: string; quantity: number | null; amount: number | null; taxCode: string | null; taxAmount: number | null; confidence: number };
-export type Entry = Document & { lines: EntryLine[]; noDate: boolean };
+export type Entry = Document & {
+  /** Corrected or confirmed by Clerra staff (outsourced review). */
+  byClerra: boolean;
+  lines: EntryLine[];
+  noDate: boolean;
+};
 
 /** The business confirmed the receipt shows no date: stored as date null with confidence 1. */
 export const confirmedNoDate = (e: Extraction | null | undefined) => !!e && e.date.value === null && e.date.confidence === 1;
@@ -579,8 +591,12 @@ export async function listEntries(db: Database, user: User, clientId: string, op
   if (q) docs = docs.filter((d) => [d.supplierName, d.billNo, d.fileName, d.total, d.category].some((v) => v && String(v).toLowerCase().includes(q)));
   const key = (d: Document) => d.docDate ?? d.createdAt.toISOString().slice(0, 10);
   docs.sort((a, b) => (key(a) === key(b) ? +b.createdAt - +a.createdAt : key(a) < key(b) ? 1 : -1));
+  const byClerra = new Set<string>();
+  const who = [...new Set(docs.flatMap((d) => [d.editedBy, d.reviewedBy]).filter((v): v is string => !!v))];
+  if (who.length) for (const u of await db.select({ id: users.id, role: users.role }).from(users).where(inArray(users.id, who))) if (isStaffRole(u.role)) byClerra.add(u.id);
   return docs.map((d) => ({
     ...d,
+    byClerra: (!!d.editedBy && byClerra.has(d.editedBy)) || (!!d.reviewedBy && byClerra.has(d.reviewedBy)),
     noDate: confirmedNoDate(d.entry as Extraction | null),
     lines: (((d.entry as Extraction | null) ?? latest.get(d.id))?.lines ?? []).map((l) => ({ description: l.description, quantity: l.quantity, amount: l.amount, taxCode: l.tax_code, taxAmount: l.tax_amount, confidence: l.confidence })),
   }));

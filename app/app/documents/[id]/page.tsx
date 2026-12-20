@@ -11,7 +11,7 @@ import { listEntries } from "@/lib/documents";
 /** One entry: what was read, its items, and the receipt attached (POR-04, POR-07). */
 export default async function Receipt({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { user, client } = await appContext();
+  const { user, client, acting } = await appContext();
   if (!/^[0-9a-f-]{36}$/i.test(id) || !client) notFound();
   const db = await getDb();
   const entry = (await listEntries(db, user, client.id)).find((e) => e.id === id);
@@ -35,7 +35,7 @@ export default async function Receipt({ params }: { params: Promise<{ id: string
           {r.duplicateOf && <Link href={`/app/documents/${r.duplicateOf}`}>See the earlier receipt</Link>}
         </div>
       )}
-      {r.edited && r.status.label === "Ready" && <p className="muted small" style={{ margin: 0 }}>Corrected by you. The original reading is kept.</p>}
+      {r.edited && r.status.label === "Ready" && <p className="muted small" style={{ margin: 0 }}>Corrected by {r.byClerra ? "Clerra" : "you"}. The original reading is kept.</p>}
       {r.status.label === "Processing" && <div className="notice" role="status">Reading this receipt. It fills in here in a moment.</div>}
 
       <div className="doc-detail">
@@ -100,7 +100,7 @@ export default async function Receipt({ params }: { params: Promise<{ id: string
         </section>
       </div>
       <div className="row-end">
-        <DeleteReceiptButton id={r.id} label={r.supplier ? `the ${r.supplier} receipt` : r.fileName} />
+        {!acting && <DeleteReceiptButton id={r.id} label={r.supplier ? `the ${r.supplier} receipt` : r.fileName} />}
       </div>
     </>
   );

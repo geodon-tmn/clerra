@@ -25,7 +25,7 @@ export type SaveResult = { ok: boolean; error?: string; fieldErrors?: Record<str
 /** Save the business's corrections to an entry (POR-05). */
 export async function saveEntry(id: string, edit: unknown): Promise<SaveResult> {
   const { EntryEdit, updateEntry } = await import("@/lib/documents");
-  const user = await requireUser(["owner", "staff"]);
+  const user = await requireUser(["owner", "staff", "admin", "reviewer"]);
   const parsed = EntryEdit.safeParse(edit);
   if (!parsed.success) {
     const fieldErrors: Record<string, string> = {};
@@ -45,7 +45,7 @@ export async function saveEntry(id: string, edit: unknown): Promise<SaveResult> 
 /** The business says a flagged entry looks right. */
 export async function looksRight(id: string): Promise<SaveResult> {
   const { markLooksRight } = await import("@/lib/documents");
-  const user = await requireUser(["owner", "staff"]);
+  const user = await requireUser(["owner", "staff", "admin", "reviewer"]);
   try {
     await markLooksRight(await getDb(), user, String(id));
   } catch (e) {

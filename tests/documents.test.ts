@@ -396,6 +396,23 @@ describe("fixing entries (POR-05, AUD-02)", () => {
     expect(entryStatus(e).tone).toBe("error");
   });
 
+  it("lets Clerra fix entries only for a business that outsourced review, and marks them as Clerra's", async () => {
+    const { updateEntry, markLooksRight, listEntries, deleteDocuments } = await import("@/lib/documents");
+    const { clients } = await import("@/db/schema");
+    const { eq } = await import("drizzle-orm");
+    const d = await acceptUpload(db, owner, { name: "d.png", bytes: png });
+    await processDocument(db, d.id, fake({ ...islandProduce(), date: { value: null, confidence: 0 } }), today);
+    await expect(updateEntry(db, admin, d.id, { ...edit, date: "2026-11-25" })).rejects.toBeInstanceOf(Forbidden);
+    await expect(markLooksRight(db, admin, d.id)).rejects.toBeInstanceOf(Forbidden);
+    await db.update(clients).set({ managedReview: true }).where(eq(clients.id, clientId));
+    await updateEntry(db, admin, d.id, { ...edit, date: "2026-11-25" });
+    const [e] = await listEntries(db, owner, clientId);
+    expect(e.docDate).toBe("2026-11-25");
+    expect(e.byClerra).toBe(true);
+    expect(e.editedBy).toBe(admin.id); // logged under the person who did it
+    await expect(deleteDocuments(db, admin, [d.id])).rejects.toBeInstanceOf(Forbidden); // fixing, not deleting
+  });
+
   it("only the business can edit its own entries", async () => {
     const { updateEntry, markLooksRight } = await import("@/lib/documents");
     const d = await acceptUpload(db, owner, { name: "d.png", bytes: png });

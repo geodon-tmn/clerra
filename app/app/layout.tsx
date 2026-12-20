@@ -22,7 +22,7 @@ const initials = (name: string) =>
  * Upload documents. Phones: a compact top bar and bottom tabs.
  */
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const { user, client } = await appContext();
+  const { user, client, acting } = await appContext();
   const entries = client ? await listEntries(await getDb(), user, client.id) : [];
   const attention = entries.filter((e) => ["Needs attention", "Couldn't read"].includes(entryStatus(e).label)).length;
   const monthStart = new Date();
@@ -56,6 +56,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       </aside>
 
       <div className="main-col">
+        {acting && (
+          <div className="acting-bar" role="status">
+            <span><strong>Outsourced review:</strong> you&rsquo;re working in {client?.name}&rsquo;s app as Clerra. Your changes are logged under your name.</span>
+            <form action="/app/stop-acting" method="post"><button type="submit" className="btn btn-quiet">Back to admin</button></form>
+          </div>
+        )}
         <header className="topbar">
           <Link href="/app" className="topbar-logo" aria-label="Clerra home"><Logo /></Link>
           <span className="biz-pill" title={client?.name}>
@@ -71,7 +77,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             {attention > 0 && <span className="dot" />}
           </Link>
           <Link href="/app/settings" className="avatar" aria-label={`${user.name}: settings`}>{initials(user.name)}</Link>
-          <UploadButton disabled={inactive} />
+          {!acting && <UploadButton disabled={inactive} />}
         </header>
         <main className="app-main">{children}</main>
       </div>
