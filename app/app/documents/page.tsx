@@ -1,0 +1,58 @@
+import Link from "next/link";
+import { getDb } from "@/db";
+import { EntriesTable } from "@/components/app/EntriesTable";
+import { toRow } from "@/components/app/entries";
+import { needsAttention } from "@/components/app/format";
+import { MonthPicker } from "@/components/app/MonthPicker";
+import { appContext } from "@/lib/app";
+import { listEntries } from "@/lib/documents";
+import { monthOptions, pickMonth } from "@/lib/months";
+
+/** Every document the business has sent, with what was read and the receipt attached (POR-04, POR-07). */
+export default async function Documents({ searchParams }: { searchParams: Promise<{ month?: string; q?: string; deleted?: string }> }) {
+  const { user, client } = await appContext();
+  const sp = await searchParams;
+  const month = pickMonth(sp.month ?? "all", true);
+  const q = sp.q?.trim() || undefined;
+  const all = client ? (await listEntries(await getDb(), user, client.id)).map(toRow) : [];
+  const shown = client && q ? (await listEntries(await getDb(), user, client.id, { q })).map(toRow) : all;
+  const rows = month === "all" ? shown : shown.filter((r) => r.month === month);
+  const attention = rows.filter(needsAttention).length;
+
+  return (
+    <>
+      <header className="page-head">
+        <div>
+          <h1 className="page-title">Documents</h1>
+          <p className="page-sub">Everything you&rsquo;ve sent, with what we read from each. What needs your attention is in red.</p>
+        </div>
+        <MonthPicker months={monthOptions(all.map((r) => r.month))} value={month} allowAll />
+      </header>
+      {sp.deleted && <div className="notice notice-ok" role="status">Document deleted.</div>}
+      {attention > 0 && (
+        <div className="notice notice-error" role="status">
+          {attention} {attention === 1 ? "document needs" : "documents need"} your attention. <Link href="/app/attention">Review {attention === 1 ? "it" : "them"}</Link>
+        </div>
+      )}
+      <section className="card card-flush" aria-label="Documents">
+        <form className="table-tools" role="search">
+          {month !== "all" && <input type="hidden" name="month" value={month} />}
+          <label className="search-box">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
+            <span className="sr-only">Search</span>
+            <input name="q" type="search" placeholder="Search supplier, bill number or amount" defaultValue={q ?? ""} />
+          </label>
+          {q && <Link href={month === "all" ? "/app/documents" : `/app/documents?month=${month}`} className="btn btn-quiet">Clear</Link>}
+          {rows.length > 0 && <span className="muted small tools-hint">Tick documents to delete several at once.</span>}
+        </form>
+        {all.length === 0 ? (
+          <p className="empty" style={{ margin: 0 }}>Nothing yet. Use Upload documents to send your first receipts and bills.</p>
+        ) : rows.length === 0 ? (
+          <p className="empty" style={{ margin: 0 }}>No documents match. <Link href="/app/documents">Show all</Link></p>
+        ) : (
+          <EntriesTable rows={rows} selectable />
+        )}
+      </section>
+    </>
+  );
+}

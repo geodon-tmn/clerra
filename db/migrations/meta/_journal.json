@@ -57,6 +57,13 @@
       "when": 1797700600995,
       "tag": "0007_entry_edits",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797800585912,
+      "tag": "0008_client_plan",
+      "breakpoints": true
     }
   ]
 }

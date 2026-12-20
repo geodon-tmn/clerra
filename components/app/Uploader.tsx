@@ -54,7 +54,7 @@ function upload(file: File, onProgress: (p: number) => void): Promise<{ ok: bool
  * file picker on a phone, several files at once, up to 20 MB each. Shows each file's progress,
  * then follows it while it's read.
  */
-export function Uploader({ disabled }: { disabled?: boolean }) {
+export function Uploader({ disabled, light }: { disabled?: boolean; light?: boolean }) {
   const router = useRouter();
   const [items, setItems] = useState<Item[]>([]);
   const [over, setOver] = useState(false);
@@ -131,7 +131,7 @@ export function Uploader({ disabled }: { disabled?: boolean }) {
   };
 
   return (
-    <div className="uploader">
+    <div className={`uploader${light ? " light" : ""}`}>
       <div
         className={`dropzone${over ? " over" : ""}${disabled ? " disabled" : ""}`}
         onDragOver={(e) => {
@@ -147,17 +147,18 @@ export function Uploader({ disabled }: { disabled?: boolean }) {
         }}
       >
         <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5" /><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" /></svg>
-        <p className="dz-desktop">Drag receipts here, or</p>
+        <p className="dz-desktop">Drop files here, or</p>
         <div className="dz-buttons">
           <button type="button" className="btn btn-light dz-mobile" disabled={disabled} onClick={() => camera.current?.click()}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></svg>
             Take a photo
           </button>
           <button type="button" className="btn btn-light" disabled={disabled} onClick={() => pick.current?.click()}>
-            Choose files
+            {light ? "Browse files" : "Choose files"}
           </button>
         </div>
         <p className="dz-hint">Photos, PDFs, or CSV and Excel invoices. Up to 20 MB each.</p>
+        {light && <p className="dz-hint">Several at once is fine.</p>}
         <input ref={pick} type="file" multiple accept={ACCEPT} hidden onChange={(e) => { if (e.target.files?.length) add(e.target.files); e.target.value = ""; }} />
         <input ref={camera} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { if (e.target.files?.length) add(e.target.files); e.target.value = ""; }} />
       </div>
@@ -183,9 +184,9 @@ export function Uploader({ disabled }: { disabled?: boolean }) {
                   </>
                 ) : (
                   <>
-                    <span>{it.state === "uploading" ? `Uploading ${Math.round(it.progress * 100)}%` : it.state === "checking" && it.label === "Needs a look" ? "Added. It needs a look" : LABEL[it.state]}</span>
+                    <span>{it.state === "uploading" ? `Uploading ${Math.round(it.progress * 100)}%` : it.state === "checking" && it.label === "Needs attention" ? "Added. It needs attention" : LABEL[it.state]}</span>
                     {it.duplicate && <span className="ui-dup">Looks like one you sent before</span>}
-                    {it.id && <a href={`/app/receipts/${it.id}`}>Open</a>}
+                    {it.id && <a href={`/app/documents/${it.id}`}>Open</a>}
                   </>
                 )}
               </div>

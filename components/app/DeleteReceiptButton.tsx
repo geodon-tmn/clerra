@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { deleteReceipts } from "@/app/app/receipts/actions";
+import { deleteReceipts } from "@/app/app/documents/actions";
 
 /**
  * Delete one receipt from its own page. The confirmation is part of the page, not a browser
@@ -20,7 +20,7 @@ export function DeleteReceiptButton({ id, label }: { id: string; label: string }
     try {
       const res = await deleteReceipts([id]);
       if (res.error) throw new Error(res.error);
-      router.push("/app/receipts?deleted=1");
+      router.push("/app/documents?deleted=1");
       router.refresh();
     } catch (e) {
       setError((e as Error).message || "Couldn't delete the receipt. Try again.");

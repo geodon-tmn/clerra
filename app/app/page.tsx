@@ -1,66 +1,133 @@
 import Link from "next/link";
 import { getDb } from "@/db";
-import { EntriesTable } from "@/components/app/EntriesTable";
-import { amount, toRow } from "@/components/app/entries";
+import { toRow } from "@/components/app/entries";
+import { Source, StatusPill } from "@/components/app/EntriesTable";
+import { amount, billDate, needsAttention, shortDay } from "@/components/app/format";
+import { MonthPicker } from "@/components/app/MonthPicker";
 import { Uploader } from "@/components/app/Uploader";
 import { appContext, greeting } from "@/lib/app";
 import { listEntries } from "@/lib/documents";
 import { resumeWaiting } from "@/lib/jobs";
+import { monthOptions, pickMonth } from "@/lib/months";
 
-export default async function AppHome() {
+const I = {
+  received: <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h6" />,
+  processing: <path d="M20 11a8 8 0 0 0-14.9-3M4 5v3h3M4 13a8 8 0 0 0 14.9 3M20 19v-3h-3" />,
+  attention: <path d="M12 3l9.5 17h-19zM12 10v4M12 17v.5" />,
+  ready: <path d="M12 16V5M7 10l5-5 5 5M4 19h16" />,
+};
+const Stat = ({ icon, label, value, tone, href }: { icon: React.ReactNode; label: string; value: number; tone?: "warn"; href?: string }) => {
+  const body = (
+    <>
+      <span className={`stat-icon${tone ? " " + tone : ""}`}>
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{icon}</svg>
+      </span>
+      <span><span className="stat-label">{label}</span><strong className="stat-value">{value}</strong></span>
+    </>
+  );
+  return href ? <Link href={href} className="stat-card">{body}</Link> : <div className="stat-card">{body}</div>;
+};
+
+/** Home: what needs attention, what's ready, adding documents, and the latest ones (POR-01). */
+export default async function AppHome({ searchParams }: { searchParams: Promise<{ month?: string }> }) {
   const { user, client } = await appContext();
-  const paused = client?.status === "paused";
-  const settingUp = client?.status === "setting_up";
   void resumeWaiting().catch(() => {});
+  const month = pickMonth((await searchParams).month);
   const rows = client ? (await listEntries(await getDb(), user, client.id)).map(toRow) : [];
-  const month = new Date().toLocaleDateString("en-CA", { timeZone: "America/Barbados" }).slice(0, 7);
-  const [y, mo] = month.split("-");
-  const thisMonth = rows.filter((r) => (r.date ? `${r.date.slice(6)}-${r.date.slice(3, 5)}` === `${y}-${mo}` : false));
-  const spent = thisMonth.filter((r) => r.currency === "BBD").reduce((t, r) => t + (r.total ?? 0), 0);
-  const attention = rows.filter((r) => r.status.label === "Needs a look" || r.status.label === "Couldn't read").length;
+  const inMonth = rows.filter((r) => r.month === month);
+  const processing = rows.filter((r) => r.status.label === "Processing").length;
+  const attention = rows.filter(needsAttention);
+  const ready = rows.filter((r) => r.status.label === "Ready").length;
+  const inactive = client?.status !== "active";
+  const first = user.name.split(" ")[0];
 
   return (
     <>
-      <header className="app-head">
+      <header className="page-head">
         <div>
-          <div className="who">{client?.name}</div>
-          <h1 className="display">{greeting()}, {user.name.split(" ")[0]}</h1>
+          <h1 className="page-title">{greeting()}, {first}.</h1>
+          <p className="page-sub">
+            {attention.length ? `${attention.length} ${attention.length === 1 ? "document needs" : "documents need"} your attention.` : "Nothing needs your attention."}{" "}
+            {ready} {ready === 1 ? "is" : "are"} ready to export.
+          </p>
         </div>
+        <MonthPicker months={monthOptions(rows.map((r) => r.month))} value={month} />
       </header>
 
-      {(paused || settingUp) && (
+      {inactive && (
         <div className="notice notice-warn" role="status">
-          {paused ? "Your account is paused. Contact Clerra to restart it." : "We're still setting up your account. You'll be able to send receipts once it's ready."}
+          {client?.status === "paused" ? "Your account is paused. Contact Clerra to restart it." : "We're still setting up your account. You'll be able to send documents once it's ready."}
         </div>
       )}
 
-      <div className="app-home-grid">
-        <section className="hero-card" aria-labelledby="upload-h">
-          <div>
-            <h2 id="upload-h" className="display" style={{ margin: 0, fontSize: 20 }}>Send receipts</h2>
-            <div className="sub">Receipts, supplier bills and invoices. Each one is read and added to your receipts.</div>
-          </div>
-          <Uploader disabled={paused || settingUp} />
+      <div className="stat-grid">
+        <Stat icon={I.received} label="Received this month" value={inMonth.length} href={`/app/documents?month=${month}`} />
+        <Stat icon={I.processing} label="Processing" value={processing} />
+        <Stat icon={I.attention} label="Needs attention" value={attention.length} tone="warn" href="/app/attention" />
+        <Stat icon={I.ready} label="Ready to export" value={ready} href="/app/statement" />
+      </div>
+
+      <div className="home-grid">
+        <section className="card attn-card" aria-labelledby="attn-h">
+          <h2 id="attn-h" className="card-title">
+            <span className="attn-icon" aria-hidden="true">!</span> Needs your attention
+          </h2>
+          {attention.length === 0 ? (
+            <p className="muted" style={{ margin: 0 }}>All clear. Every document has been read and adds up.</p>
+          ) : (
+            <ul className="attn-list">
+              {attention.slice(0, 5).map((r) => (
+                <li key={r.id}>
+                  {r.isImage ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img className="attn-thumb" src={`/api/documents/${r.id}/preview?w=180`} alt="" loading="lazy" />
+                  ) : (
+                    <span className="attn-thumb attach-kind">{r.fileKind}</span>
+                  )}
+                  <span className="attn-text">
+                    <strong>{r.supplier ?? r.fileName}</strong>
+                    <span className="attn">{r.status.reasons.length > 1 ? `${r.status.reasons[0]} (+${r.status.reasons.length - 1} more)` : r.status.reasons[0]}</span>
+                  </span>
+                  <Link href={`/app/documents/${r.id}`} className="btn btn-outline">Review <span aria-hidden="true">→</span></Link>
+                </li>
+              ))}
+            </ul>
+          )}
+          {attention.length > 5 && <Link href="/app/attention" className="small">See all {attention.length}</Link>}
         </section>
 
-        <div className="stats">
-          <div className="stat"><strong>{thisMonth.length}</strong><span className="muted small">Receipts this month</span></div>
-          <div className="stat"><strong className="num">{amount(spent)}</strong><span className="muted small">Spent this month (BBD)</span></div>
-          <Link href="/app/review" className="stat stat-link"><strong>{attention}</strong><span className="muted small">{attention === 1 ? "Needs a look" : "Need a look"}</span></Link>
-        </div>
-
-        <section className="card app-month card-flush" aria-labelledby="recent-h">
-          <div className="row-between card-pad">
-            <h2 id="recent-h" style={{ margin: 0 }}>Recent receipts</h2>
-            {rows.length > 0 && <Link href="/app/receipts" className="small">See all {rows.length}</Link>}
-          </div>
-          {rows.length === 0 ? (
-            <p className="empty" style={{ margin: 0 }}>Nothing yet. Each receipt you send appears here with what was read from it.</p>
-          ) : (
-            <EntriesTable rows={rows.slice(0, 5)} showTotals={false} />
-          )}
+        <section className="card add-card" aria-labelledby="add-h">
+          <h2 id="add-h" className="card-title">Add documents</h2>
+          {inactive ? <p className="muted" style={{ margin: 0 }}>You&rsquo;ll be able to send documents once your account is active.</p> : <Uploader light />}
         </section>
       </div>
+
+      <section className="card card-flush" aria-labelledby="recent-h">
+        <div className="row-between card-pad">
+          <h2 id="recent-h" className="card-title" style={{ margin: 0 }}>Recent documents</h2>
+          {rows.length > 0 && <Link href="/app/documents" className="small">View all <span aria-hidden="true">→</span></Link>}
+        </div>
+        {rows.length === 0 ? (
+          <p className="empty" style={{ margin: 0 }}>Nothing yet. Each document you send appears here.</p>
+        ) : (
+          <div className="table-scroll">
+            <table className="recent-table">
+              <thead><tr><th scope="col">Supplier</th><th scope="col">Date</th><th scope="col" className="r">Amount (BBD)</th><th scope="col" className="hide-phone">Source</th><th scope="col">Status</th></tr></thead>
+              <tbody>
+                {[...rows].sort((a, b) => b.sentAt.localeCompare(a.sentAt)).slice(0, 6).map((r) => (
+                  <tr key={r.id} className={r.status.tone === "error" ? "row-attn" : undefined}>
+                    <td><Link href={`/app/documents/${r.id}`} className="strong">{r.supplier ?? r.fileName}</Link></td>
+                    <td className="nowrap">{r.status.label === "Processing" ? <span className="muted">Sent {r.sent}</span> : shortDay(billDate(r)) ?? <span className="attn missing">Missing</span>}</td>
+                    <td className="r num">{r.total === null ? (r.status.label === "Processing" ? "" : <span className="attn missing">Missing</span>) : <span className={r.flagFields.includes("total") ? "attn" : undefined}>${amount(r.total)}</span>}</td>
+                    <td className="hide-phone"><Source source={r.source} /></td>
+                    <td><StatusPill r={r} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
     </>
   );
 }
