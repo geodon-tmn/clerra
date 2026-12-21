@@ -655,15 +655,17 @@ export const attentionFlags = (d: Pick<Document, "flags">) => {
   });
 };
 
-export type EntryStatus = { label: string; tone: "muted" | "warn" | "ok" | "error"; reasons: string[] };
+export type EntryStatus = { label: string; tone: "muted" | "warn" | "ok" | "error" | "info"; reasons: string[] };
 
 /** Where an entry is up to, for the business owner. Entries appear in their table as soon as they're read. */
-export function entryStatus(d: Pick<Document, "status" | "flags"> & { reviewedAt?: Date | null }): EntryStatus {
+export function entryStatus(d: Pick<Document, "status" | "flags"> & { reviewedAt?: Date | null; exportedAt?: Date | null; editedAt?: Date | null }): EntryStatus {
   if (d.status === "received" || d.status === "reading") return { label: "Processing", tone: "muted", reasons: [] };
   if (d.status === "failed") return { label: "Couldn't read", tone: "error", reasons: ["We couldn't read this one. Fill it in, or we'll look at it."] };
-  if (d.reviewedAt) return { label: "Ready", tone: "ok", reasons: [] };
-  const reasons = [...new Set(attentionFlags(d).map(plainFlag))];
-  return reasons.length ? { label: "Needs attention", tone: "error", reasons } : { label: "Ready", tone: "ok", reasons: [] };
+  const reasons = d.reviewedAt ? [] : [...new Set(attentionFlags(d).map(plainFlag))];
+  if (reasons.length) return { label: "Needs attention", tone: "error", reasons };
+  // Exported, unless it was changed afterwards: then it's ready to export again (EXP-04).
+  if (d.exportedAt && !(d.editedAt && d.editedAt > d.exportedAt)) return { label: "Exported", tone: "info", reasons: [] };
+  return { label: "Ready", tone: "ok", reasons: [] };
 }
 
 export type EntryLine = { description: string; quantity: number | null; amount: number | null; taxCode: string | null; taxAmount: number | null; confidence: number };

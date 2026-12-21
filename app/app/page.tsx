@@ -64,7 +64,7 @@ export default async function AppHome({ searchParams }: { searchParams: Promise<
         <Stat icon={I.received} label={`Received in ${periodLabel(period)}`.replace("in all time", "(all time)")} value={inMonth.length} href={`/app/documents?${periodQuery(period)}`} />
         <Stat icon={I.processing} label="Processing" value={processing} />
         <Stat icon={I.attention} label="Needs attention" value={attention.length} tone="warn" href="/app/attention" />
-        <Stat icon={I.ready} label="Ready to export" value={ready} href="/app/statement" />
+        <Stat icon={I.ready} label="Ready to export" value={ready} href="/app/exports" />
       </div>
 
       <div className={acting ? "" : "home-grid"}>

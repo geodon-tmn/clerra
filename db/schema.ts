@@ -182,6 +182,8 @@ export const documents = pgTable(
     id: id(),
     clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "restrict" }),
     uploadedBy: uuid("uploaded_by").references(() => users.id, { onDelete: "set null" }),
+    /** When the entry was last included in an export file (EXP-04). */
+    exportedAt: timestamp("exported_at", { withTimezone: true }),
     channel: text("channel", { enum: ["upload", "whatsapp", "email"] }).notNull().default("upload"),
     fileName: text("file_name").notNull(),
     mimeType: text("mime_type").notNull(),
@@ -254,3 +256,23 @@ export type ExtractionRow = typeof extractions.$inferSelect;
 export type Lead = typeof leads.$inferSelect;
 export type User = typeof users.$inferSelect;
 export type Role = (typeof role.enumValues)[number];
+
+/** Each export file made: who, when, which format and period, and which documents (EXP-04, AUD-01). */
+export const exportsLog = pgTable(
+  "exports",
+  {
+    id: id(),
+    clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    format: text("format").notNull(),
+    period: text("period").notNull(),
+    documentIds: jsonb("document_ids").$type<string[]>().notNull(),
+    billCount: integer("bill_count").notNull(),
+    lineCount: integer("line_count").notNull(),
+    total: numeric("total", { precision: 14, scale: 2 }),
+    fileName: text("file_name").notNull(),
+    createdAt: created(),
+  },
+  (t) => [index("exports_client_idx").on(t.clientId, t.createdAt)],
+);
+export type ExportRecord = typeof exportsLog.$inferSelect;
