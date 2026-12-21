@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { SetupCodeButton } from "@/components/SetupCodeButton";
 import { notFound } from "next/navigation";
 import { getDb } from "@/db";
 import { BusinessFields, Notices } from "@/components/BusinessForm";
@@ -154,11 +155,19 @@ export default async function Business({ params, searchParams }: { params: Promi
                     <div>
                       <strong>{p.name}</strong> <span className="badge badge-muted">{p.role === "owner" ? "Owner" : "Staff"}</span>
                       <div className="muted small">{p.email}{p.whatsappNumber ? ` · ${p.whatsappNumber}` : ""}</div>
+                      <div className="small" style={{ marginTop: 2 }}>
+                        {p.passwordHash ? <span className="muted">Password set{p.lastSignInAt ? ` · last signed in ${p.lastSignInAt.toLocaleDateString("en-GB", { timeZone: "America/Barbados" })}` : ""}</span>
+                          : p.setupCodeHash && p.setupCodeExpiresAt && p.setupCodeExpiresAt > new Date() ? <span className="muted">Waiting for first sign-in with their setup code</span>
+                          : <span className="attn">No setup code yet: make one so they can sign in</span>}
+                      </div>
                     </div>
                     {isAdmin && (
-                      <form action={removeBusinessPerson.bind(null, id, p.id)}>
-                        <button type="submit" className="btn btn-quiet" aria-label={`Remove ${p.name}`}>Remove</button>
-                      </form>
+                      <div className="person-actions">
+                        <SetupCodeButton clientId={id} personId={p.id} name={p.name} email={p.email} hasPassword={!!p.passwordHash} />
+                        <form action={removeBusinessPerson.bind(null, id, p.id)}>
+                          <button type="submit" className="btn btn-quiet" aria-label={`Remove ${p.name}`}>Remove</button>
+                        </form>
+                      </div>
                     )}
                   </li>
                 ))}
@@ -169,7 +178,7 @@ export default async function Business({ params, searchParams }: { params: Promi
             <form action={addBusinessPerson.bind(null, id)} className="card form" aria-labelledby="add-h">
               <h2 id="add-h">Add a person</h2>
               <label>Name<input name="name" required autoComplete="name" /></label>
-              <label>Email<input name="email" type="email" required inputMode="email" autoComplete="email" /><span className="hint">They sign in with this email.</span></label>
+              <label>Email<input name="email" type="email" required inputMode="email" autoComplete="email" /><span className="hint">They sign in with this email. After adding them, make a setup code and send it to them.</span></label>
               <label>WhatsApp number<input name="whatsappNumber" type="tel" inputMode="tel" placeholder="+1 246 555 0123" /><span className="hint">Optional for now. Used when WhatsApp is switched on.</span></label>
               <label>
                 Role

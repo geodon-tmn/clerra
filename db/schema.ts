@@ -42,6 +42,13 @@ export const users = pgTable(
     role: role("role").notNull(),
     active: boolean("active").notNull().default(true),
     lastSignInAt: timestamp("last_sign_in_at", { withTimezone: true }),
+    /** scrypt hash of the person's password; null until they choose one (POR-01). */
+    passwordHash: text("password_hash"),
+    /** Hash of the one-time setup code an admin gives them for the first sign-in or a reset. */
+    setupCodeHash: text("setup_code_hash"),
+    setupCodeExpiresAt: timestamp("setup_code_expires_at", { withTimezone: true }),
+    failedSignIns: integer("failed_sign_ins").notNull().default(0),
+    lockedUntil: timestamp("locked_until", { withTimezone: true }),
     createdAt: created(),
     updatedAt: updated(),
   },

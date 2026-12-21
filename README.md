@@ -28,9 +28,9 @@ To check your keys, run `npm run check-keys` in the Shell. It makes one tiny req
 ## Sign-in, admin portal and customer app (milestone 1)
 
 1. In Replit, open **Tools → Database** and create a PostgreSQL database. Replit adds `DATABASE_URL` to Secrets for you. Without it, the app uses a built-in database in `data/pglite` (fine for trying things out, not for real clients).
-2. Add the Secret `ADMIN_EMAIL` with your email. That address becomes the first admin the first time it signs in.
+2. Add the Secrets `ADMIN_EMAIL` (your email) and `ADMIN_SETUP_CODE` (a long phrase only you know, at least 8 characters). Sign in with that email and the phrase, then choose your password. If you ever forget it, the phrase lets you choose a new one.
 3. Restart the app and open `/signin`. Enter your email.
-4. Until email is set up, the sign-in link is printed in the **Console**. Copy it into the browser. To send real emails, add `RESEND_API_KEY`, `EMAIL_FROM` and `APP_URL` (your Replit web address).
+4. People sign in with email and password. Enrol each person under **Businesses → People**, press **Setup code**, and send them the code (WhatsApp or phone). They sign in with their email and the code, then choose a password. If they forget it, press **Reset password** and send the new code. Email sign-in links are optional: they're offered only when `RESEND_API_KEY`, `EMAIL_FROM` and `APP_URL` are set.
 5. In **Admin → Enrol a business**, work through the six steps: details, people, suppliers, chart of accounts, tax codes, finish. Suppliers and accounts can be uploaded as the CSV exported from QuickBooks or Zoho, or pasted one per line.
 6. Owners and staff you add sign in the same way and land on the customer app at `/app`. They can't see the admin portal, the lab or other businesses.
 
