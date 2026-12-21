@@ -137,6 +137,25 @@ export async function newSetupCodeFor(db: Database, user: User, clientId: string
   return code;
 }
 
+/**
+ * Email a person the setup code an admin has just made for them. The code must be the one on
+ * record (so this can't send arbitrary text), and it goes only to the person's own address.
+ */
+export async function emailSetupCodeTo(db: Database, user: User, clientId: string, personId: string, code: string, signInUrl: string) {
+  mustBeAdmin(user);
+  const [p] = await db.select().from(users).where(and(eq(users.id, personId), eq(users.clientId, clientId)));
+  const { hashCode } = await import("@/lib/auth/password");
+  if (!p?.setupCodeHash || hashCode(code) !== p.setupCodeHash || !p.setupCodeExpiresAt || p.setupCodeExpiresAt < new Date()) throw new Error("That code is no longer valid. Make a new one.");
+  const { sendEmail } = await import("@/lib/email");
+  const how = await sendEmail(
+    p.email,
+    "Your Clerra setup code",
+    `Hi ${p.name.split(" ")[0]},\n\nYour Clerra account is ready. To sign in for the first time:\n\n1. Go to ${signInUrl}\n2. Enter your email (${p.email}) and this setup code as the password: ${code}\n3. Choose your own password.\n\nThe code works for 14 days. If you didn't expect this, you can ignore this email.\n\nClerra`,
+  );
+  await audit(db, { userId: user.id, clientId, objectType: "user", objectId: p.id, action: how === "email" ? "email_setup_code" : "email_setup_code_failed" });
+  if (how !== "email") throw new Error("The email couldn't be sent. Check RESEND_API_KEY and EMAIL_FROM, or send the code by WhatsApp.");
+}
+
 export async function removePerson(db: Database, user: User, clientId: string, personId: string) {
   mustBeAdmin(user);
   const [p] = await db.delete(users).where(and(eq(users.id, personId), eq(users.clientId, clientId))).returning();

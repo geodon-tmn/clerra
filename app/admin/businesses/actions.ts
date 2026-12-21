@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getDb } from "@/db";
 import { requireUser } from "@/lib/auth";
-import { addPerson, newSetupCodeFor, addStarterAccounts, addStarterTaxCodes, clearList, deleteClient, ClientInput, createClient, importList, removePerson, setClientStatus, updateClient } from "@/lib/clients";
+import { addPerson, emailSetupCodeTo, newSetupCodeFor, addStarterAccounts, addStarterTaxCodes, clearList, deleteClient, ClientInput, createClient, importList, removePerson, setClientStatus, updateClient } from "@/lib/clients";
 import { parseImport, type ImportKind } from "@/lib/imports";
 import { getLead, setLeadStatus } from "@/lib/leads";
 import { STARTER_KINDS, type StarterKind } from "@/lib/starter-chart";
@@ -83,6 +83,18 @@ export async function makeSetupCode(id: string, personId: string): Promise<{ cod
     const code = await newSetupCodeFor(await getDb(), user, id, personId);
     revalidatePath(`/admin/businesses/${id}`);
     return { code };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+}
+
+/** Email the setup code just made to that person. */
+export async function emailSetupCode(id: string, personId: string, code: string): Promise<{ ok: true } | { error: string }> {
+  const user = await requireUser(["admin"]);
+  try {
+    const { baseUrl } = await import("@/lib/url");
+    await emailSetupCodeTo(await getDb(), user, id, personId, code, `${await baseUrl()}/signin`);
+    return { ok: true };
   } catch (e) {
     return { error: (e as Error).message };
   }

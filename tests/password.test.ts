@@ -1,8 +1,8 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { testDb, type Database } from "@/db";
 import { choosePassword, createLoginToken, issueSetupCode, MAX_FAILED_SIGN_INS, signInWithPassword, userForSession } from "@/lib/auth/core";
 import { hashPassword, passwordProblem, tidyCode, verifyPassword } from "@/lib/auth/password";
-import { addPerson, createClient, newSetupCodeFor } from "@/lib/clients";
+import { addPerson, createClient, emailSetupCodeTo, newSetupCodeFor } from "@/lib/clients";
 import type { User } from "@/db/schema";
 
 let db: Database;
@@ -80,5 +80,29 @@ describe("passwords (POR-01)", () => {
   it("only admins make setup codes", async () => {
     await expect(newSetupCodeFor(db, person, clientId, person.id)).rejects.toThrow();
     expect(tidyCode("ab-cd 12")).toBe("ABCD12");
+  });
+});
+
+describe("emailing setup codes", () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+  it("emails only the current code, only to that person", async () => {
+    vi.stubEnv("RESEND_API_KEY", "re_test"); vi.stubEnv("EMAIL_FROM", "Clerra <brandon@example.com>");
+    const fetch = vi.fn(async () => new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetch);
+    const code = await newSetupCodeFor(db, admin, clientId, person.id);
+    await expect(emailSetupCodeTo(db, admin, clientId, person.id, "ABCD-EFGH", "https://x/signin")).rejects.toThrow(/no longer valid/);
+    await expect(emailSetupCodeTo(db, person, clientId, person.id, code, "https://x/signin")).rejects.toThrow();
+    await emailSetupCodeTo(db, admin, clientId, person.id, code, "https://x/signin");
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const body = JSON.parse((fetch.mock.calls[0] as unknown as [string, { body: string }])[1].body);
+    expect(body.to).toBe("dana@bay.test");
+    expect(body.text).toContain(code);
+    expect(body.text).toContain("https://x/signin");
+  });
+  it("says so when the email can't be sent", async () => {
+    vi.stubEnv("RESEND_API_KEY", "re_test"); vi.stubEnv("EMAIL_FROM", "Clerra <brandon@example.com>");
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("domain not verified", { status: 403 })));
+    const code = await newSetupCodeFor(db, admin, clientId, person.id);
+    await expect(emailSetupCodeTo(db, admin, clientId, person.id, code, "https://x/signin")).rejects.toThrow(/couldn't be sent/);
   });
 });

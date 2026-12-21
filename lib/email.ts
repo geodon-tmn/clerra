@@ -11,13 +11,20 @@ export async function sendEmail(to: string, subject: string, text: string): Prom
     console.log(`\n[email] To ${to}: ${subject}\n${text}\n`);
     return "console";
   }
-  const res = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
-    body: JSON.stringify({ from, to, subject, text }),
-  });
+  let res: Response;
+  try {
+    res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+      body: JSON.stringify({ from, to, subject, text }),
+    });
+  } catch (e) {
+    console.error(`[email] Couldn't reach Resend for ${to}: ${(e as Error).message}`);
+    return "console";
+  }
   if (!res.ok) {
-    console.error(`[email] Email to ${to} failed (${res.status}): ${subject}\n${text}`);
+    // Resend says why, e.g. the sending domain isn't verified yet. The message itself isn't logged.
+    console.error(`[email] Email to ${to} failed (${res.status}): ${subject}. Resend said: ${(await res.text().catch(() => "")).slice(0, 300)}`);
     return "console";
   }
   return "email";
