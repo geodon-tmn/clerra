@@ -5,7 +5,7 @@ import { amount, toRow } from "@/components/app/entries";
 import { EntryEditor } from "@/components/app/EntryEditor";
 import { listImported } from "@/lib/clients";
 import { DeleteReceiptButton } from "@/components/app/DeleteReceiptButton";
-import { appContext } from "@/lib/app";
+import { appContext, clientEntries } from "@/lib/app";
 import { listEntries } from "@/lib/documents";
 
 /** One entry: what was read, its items, and the receipt attached (POR-04, POR-07). */
@@ -14,7 +14,7 @@ export default async function Receipt({ params }: { params: Promise<{ id: string
   const { user, client, acting } = await appContext();
   if (!/^[0-9a-f-]{36}$/i.test(id) || !client) notFound();
   const db = await getDb();
-  const entry = (await listEntries(db, user, client.id)).find((e) => e.id === id);
+  const entry = (await clientEntries()).find((e) => e.id === id);
   if (!entry) notFound();
   const lists = await listImported(db, user, client.id);
   const r = toRow(entry);

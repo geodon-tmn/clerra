@@ -2,7 +2,7 @@ import { getDb } from "@/db";
 import { toRow } from "@/components/app/entries";
 import { amount } from "@/components/app/format";
 import { MonthPicker } from "@/components/app/MonthPicker";
-import { appContext } from "@/lib/app";
+import { appContext, clientEntries } from "@/lib/app";
 import { listEntries } from "@/lib/documents";
 import { monthLabel, monthOptions, pickMonth } from "@/lib/months";
 
@@ -25,7 +25,7 @@ function Bars({ items }: { items: { label: string; value: number }[] }) {
 export default async function Insights({ searchParams }: { searchParams: Promise<{ month?: string }> }) {
   const { user, client } = await appContext();
   const month = pickMonth((await searchParams).month);
-  const all = client ? (await listEntries(await getDb(), user, client.id)).map(toRow) : [];
+  const all = client ? (await clientEntries()).map(toRow) : [];
   const rows = all.filter((r) => r.month === month && r.currency === "BBD" && r.total !== null);
   const total = rows.reduce((t, r) => t + (r.total ?? 0), 0);
   const vat = rows.reduce((t, r) => t + (r.vat ?? 0), 0);

@@ -4,7 +4,7 @@ import { Val } from "@/components/app/EntriesTable";
 import { toRow } from "@/components/app/entries";
 import { amount, billDate, needsAttention, shortDay, vatCodeLabel, type EntryRow } from "@/components/app/format";
 import { MonthPicker } from "@/components/app/MonthPicker";
-import { appContext } from "@/lib/app";
+import { appContext, clientEntries } from "@/lib/app";
 import { listEntries } from "@/lib/documents";
 import { monthOptions, pickMonth } from "@/lib/months";
 
@@ -22,7 +22,7 @@ export default async function Statement({ searchParams }: { searchParams: Promis
   const month = pickMonth(sp.month);
   const view = sp.view === "bills" ? "bills" : "lines";
   const q = sp.q?.trim().toLowerCase() ?? "";
-  const all = client ? (await listEntries(await getDb(), user, client.id)).map(toRow) : [];
+  const all = client ? (await clientEntries()).map(toRow) : [];
   const bills = all.filter((r) => r.month === month && (!q || matches(r, q)));
   const lineCount = bills.reduce((n, r) => n + Math.max(1, r.lines.length), 0);
   const bbd = bills.filter((r) => r.currency === "BBD");

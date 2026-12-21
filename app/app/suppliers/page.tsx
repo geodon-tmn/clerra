@@ -2,7 +2,7 @@ import { getDb } from "@/db";
 import { toRow } from "@/components/app/entries";
 import { amount, shortDay } from "@/components/app/format";
 import { MonthPicker } from "@/components/app/MonthPicker";
-import { appContext } from "@/lib/app";
+import { appContext, clientEntries } from "@/lib/app";
 import { listImported } from "@/lib/clients";
 import { listEntries } from "@/lib/documents";
 import { monthLabel, monthOptions, pickMonth } from "@/lib/months";
@@ -12,7 +12,7 @@ export default async function Suppliers({ searchParams }: { searchParams: Promis
   const { user, client } = await appContext();
   const month = pickMonth((await searchParams).month, true);
   const db = await getDb();
-  const all = client ? (await listEntries(db, user, client.id)).map(toRow) : [];
+  const all = client ? (await clientEntries()).map(toRow) : [];
   const list = client ? (await listImported(db, user, client.id)).suppliers : [];
   const rows = all.filter((r) => r.supplier && r.status.label !== "Processing" && (month === "all" || r.month === month));
   const by = new Map<string, { name: string; docs: number; total: number; last: string | null; known: boolean }>();

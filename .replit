@@ -1,5 +1,7 @@
 modules = ["nodejs-22"]
-run = "npm install && npm run dev"
+# Run builds the app and starts it the fast way, like the published app (pages open quickly).
+# For live code editing in Replit instead, use: npm run dev
+run = "npm install && npm run build && npm run start"
 
 [[ports]]
 localPort = 3000

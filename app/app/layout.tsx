@@ -1,9 +1,11 @@
+import { Suspense } from "react";
+import { NavProgress } from "@/components/app/NavProgress";
 import Link from "next/link";
 import { getDb } from "@/db";
 import { Logo } from "@/components/Logo";
 import { ICONS, PhoneNav, SideNav } from "@/components/app/Nav";
 import { UploadButton } from "@/components/app/UploadButton";
-import { appContext } from "@/lib/app";
+import { appContext, clientEntries } from "@/lib/app";
 import { PLANS } from "@/lib/clients";
 import { entryStatus, listEntries } from "@/lib/documents";
 
@@ -23,7 +25,7 @@ const initials = (name: string) =>
  */
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const { user, client, acting } = await appContext();
-  const entries = client ? await listEntries(await getDb(), user, client.id) : [];
+  const entries = client ? (await clientEntries()) : [];
   const attention = entries.filter((e) => ["Needs attention", "Couldn't read"].includes(entryStatus(e).label)).length;
   const monthStart = new Date();
   monthStart.setUTCDate(1);
@@ -35,6 +37,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   return (
     <div className="shell">
+      <Suspense fallback={null}><NavProgress /></Suspense>
       <aside className="side" aria-label="Clerra">
         <Link href="/app" className="side-logo" aria-label="Clerra home"><Logo /></Link>
         <SideNav attention={attention} />
