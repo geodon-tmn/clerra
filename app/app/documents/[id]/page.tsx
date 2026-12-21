@@ -6,7 +6,7 @@ import { EntryEditor } from "@/components/app/EntryEditor";
 import { listImported } from "@/lib/clients";
 import { DeleteReceiptButton } from "@/components/app/DeleteReceiptButton";
 import { appContext, clientEntries } from "@/lib/app";
-import { listEntries } from "@/lib/documents";
+import { currentExtraction } from "@/lib/documents";
 
 /** One entry: what was read, its items, and the receipt attached (POR-04, POR-07). */
 export default async function Receipt({ params }: { params: Promise<{ id: string }> }) {
@@ -18,6 +18,8 @@ export default async function Receipt({ params }: { params: Promise<{ id: string
   if (!entry) notFound();
   const lists = await listImported(db, user, client.id);
   const r = toRow(entry);
+  const reading = await currentExtraction(db, entry).catch(() => null);
+  const match = reading?.supplier_match && reading.supplier.value === r.supplier ? reading.supplier_match : null;
   const isPdf = entry.mimeType === "application/pdf";
   const sent = entry.createdAt.toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "America/Barbados" });
   const cur = r.currency !== "BBD" ? `${r.currency} ` : "BBD ";
@@ -47,7 +49,18 @@ export default async function Receipt({ params }: { params: Promise<{ id: string
             const details = (
               <>
           <dl className="facts">
-                  <div className={r.flagFields.includes("supplier") ? "fact-flagged" : undefined}><dt>Supplier</dt><dd>{r.supplier ?? "–"}</dd></div>
+                  <div className={r.flagFields.includes("supplier") ? "fact-flagged" : undefined}>
+                    <dt>Supplier</dt>
+                    <dd>
+                      {r.supplier ?? "–"}
+                      {match && (
+                        <span className="muted small match-note">
+                          {match.read ? `Read on the receipt as “${match.read}”. ` : "No name could be read. "}
+                          {match.how === "name" ? "Matched to your supplier." : `Recognised from your earlier receipts (${match.reasons.join(", ")}).`}
+                        </span>
+                      )}
+                    </dd>
+                  </div>
                   <div className={r.flagFields.includes("date") ? "fact-flagged" : undefined}><dt>Date</dt><dd>{r.date ?? (r.noDate ? "No date on the receipt" : "Missing")}</dd></div>
                   <div className={r.flagFields.includes("billNo") ? "fact-flagged" : undefined}><dt>Bill number</dt><dd>{r.billNo ?? "–"}</dd></div>
                   <div><dt>Category</dt><dd>{r.category ?? "–"}</dd></div>

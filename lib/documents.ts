@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { and, desc, eq, inArray, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
 import type { Database } from "@/db";
-import { clients, documents, extractions, users, type Document, type User } from "@/db/schema";
+import { clients, documents, extractions, suppliers, users, type Document, type User } from "@/db/schema";
+import { recogniseSupplier, type SupplierHistory } from "./extract/suppliers";
 import { audit } from "./audit";
 import { canSeeClient, isStaffRole } from "./auth/core";
 import { Forbidden, getSettings } from "./clients";
@@ -247,6 +248,21 @@ export async function processDocument(db: Database, documentId: string, provider
   }
 
   const run = await runExtraction(provider, prepared, today);
+  // EXT-07: match the supplier against the business's list and earlier documents. The model's own
+  // reply stays in `raw`; the name as read is kept in supplier_match.
+  if (run.extraction) {
+    try {
+      const ctx = await supplierContext(db, doc.clientId, doc.id);
+      const recognised = recogniseSupplier(run.extraction, ctx.names, ctx.history);
+      if (recognised !== run.extraction) {
+        run.extraction = recognised;
+        // Only the supplier changed: swap its checks, keep the rest (including worked-out VAT notes).
+        run.flags = [...run.flags.filter((f) => f.field !== "supplier"), ...runChecks(recognised, today).filter((f) => f.field === "supplier")];
+      }
+    } catch (e) {
+      console.error("[suppliers] recognition skipped:", (e as Error).message);
+    }
+  }
   await db.insert(extractions).values({
     documentId: doc.id,
     clientId: doc.clientId,
@@ -265,6 +281,46 @@ export async function processDocument(db: Database, documentId: string, provider
   });
   if (!run.extraction) return fail(run.error ?? "The model returned nothing usable.");
   await applyReading(db, doc, run.extraction, run.flags);
+}
+
+/**
+ * What supplier recognition compares a new document with: the business's supplier list from their
+ * books, and their last few hundred documents (with the names they corrected, phone and VAT
+ * numbers, bill numbers and items).
+ */
+export async function supplierContext(db: Database, clientId: string, excludeId?: string) {
+  const [list, docs, runs] = await Promise.all([
+    db.select({ name: suppliers.name }).from(suppliers).where(eq(suppliers.clientId, clientId)),
+    db
+      .select({ id: documents.id, supplierName: documents.supplierName, billNo: documents.billNo, entry: documents.entry })
+      .from(documents)
+      .where(and(eq(documents.clientId, clientId), eq(documents.status, "checking"), isNull(documents.deletedAt), isNotNull(documents.supplierName)))
+      .orderBy(desc(documents.createdAt))
+      .limit(400),
+    db
+      .select({ documentId: extractions.documentId, result: extractions.result })
+      .from(extractions)
+      .where(and(eq(extractions.clientId, clientId), isNotNull(extractions.result)))
+      .orderBy(desc(extractions.createdAt))
+      .limit(800),
+  ]);
+  const latest = new Map<string, Extraction>();
+  for (const r of runs) if (!latest.has(r.documentId) && r.result) latest.set(r.documentId, r.result as Extraction);
+  const history: SupplierHistory[] = docs
+    .filter((d) => d.id !== excludeId && d.supplierName)
+    .map((d) => {
+      const read = latest.get(d.id);
+      const now = (d.entry as Extraction | null) ?? read;
+      return {
+        supplier: d.supplierName!,
+        readAs: [read?.supplier_match?.read, read?.supplier.value, now?.supplier_match?.read].filter((x): x is string => !!x),
+        phone: now?.supplier_details?.phone ?? read?.supplier_details?.phone ?? null,
+        vatNumber: now?.supplier_details?.vat_number ?? read?.supplier_details?.vat_number ?? null,
+        billNo: d.billNo,
+        items: (now?.lines ?? []).map((l) => l.description).slice(0, 40),
+      };
+    });
+  return { names: list.map((s) => s.name), history };
 }
 
 /**
@@ -573,6 +629,7 @@ const PLAIN: Record<string, (f: DocFlag) => string> = {
   VAT_RATE: () => "The VAT doesn't match the standard rate.",
   FUTURE_DATE: () => "The date is in the future.",
   OLD_DATE: () => "The date is more than 90 days ago.",
+  SUPPLIER_GUESS: () => "Check the supplier: we matched it from your earlier receipts.",
 };
 const FIELD_NAMES: Record<string, string> = { supplier: "supplier", date: "date", total: "total", subtotal: "subtotal", vat: "VAT", bill_no: "bill number", currency: "currency" };
 const fieldName = (f?: string) => (f && FIELD_NAMES[f]) || "detail";
@@ -620,6 +677,7 @@ export type Entry = Document & {
 /** Which entry fields each kind of check is about, for confirming a check field by field. */
 const FLAG_FIELDS: Record<string, (field?: string) => string[]> = {
   LOW_CONFIDENCE: (field) => (field ? [field] : []),
+  SUPPLIER_GUESS: () => ["supplier"],
   TOTAL_MISMATCH: () => ["subtotal", "vat", "total"],
   LINES_MISMATCH: () => ["total"],
   VAT_RATE: () => ["vat"],

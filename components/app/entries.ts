@@ -14,6 +14,7 @@ const FIELDS_FOR: Record<string, (f: F) => string[]> = {
   LINES_MISMATCH: () => ["lines", "total"],
   VAT_RATE: () => ["vat"],
   FUTURE_DATE: () => ["date"],
+  SUPPLIER_GUESS: () => ["supplier"],
   OLD_DATE: () => ["date"],
   HANDWRITTEN: () => ["date", "total"],
 };

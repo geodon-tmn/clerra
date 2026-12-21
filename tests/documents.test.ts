@@ -458,6 +458,22 @@ describe("fixing entries (POR-05, AUD-02)", () => {
     await expect(acceptUpload(db, owner, { name: "a.png", bytes: png }, "upload", "00000000-0000-0000-0000-000000000000")).rejects.toBeInstanceOf(Forbidden);
   });
 
+  it("recognises the supplier from the business's earlier documents (EXT-07)", async () => {
+    const { listEntries, entryStatus } = await import("@/lib/documents");
+    const base = islandProduce();
+    const first = await acceptUpload(db, owner, { name: "1.png", bytes: png });
+    await processDocument(db, first.id, fake(base), today);
+    const misread = await acceptUpload(db, owner, { name: "2.png", bytes: Buffer.concat([png, Buffer.from([1])]) });
+    await processDocument(db, misread.id, fake({ ...base, bill_no: { value: "IP-19", confidence: 0.95 }, supplier: { value: "ISLAND PRODUCE LIMITED", confidence: 0.9 } }), today);
+    const unnamed = await acceptUpload(db, owner, { name: "3.png", bytes: Buffer.concat([png, Buffer.from([2])]) });
+    await processDocument(db, unnamed.id, fake({ ...base, bill_no: { value: "IP-10", confidence: 0.95 }, supplier: { value: null, confidence: 0 } }), today);
+    const rows = await listEntries(db, owner, clientId);
+    const by = (id: string) => rows.find((r) => r.id === id)!;
+    expect(by(misread.id).supplierName).toBe(base.supplier.value);
+    expect(by(unnamed.id).supplierName).toBe(base.supplier.value);
+    expect(entryStatus(by(unnamed.id)).reasons).toContain("Check the supplier: we matched it from your earlier receipts.");
+  });
+
   it("only the business can edit its own entries", async () => {
     const { updateEntry, markLooksRight } = await import("@/lib/documents");
     const d = await acceptUpload(db, owner, { name: "d.png", bytes: png });
