@@ -3,7 +3,7 @@
  * extraction can be traced to the prompt that produced it (EXT-05).
  */
 /** v3: adds SHEET_PROMPT for spreadsheet invoices sent as text (CAP-07). Image and PDF prompts unchanged. */
-export const PROMPT_VERSION = "v3";
+export const PROMPT_VERSION = "v4";
 
 export const SYSTEM_PROMPT = `You read receipts, supplier bills and invoices for small businesses in Barbados and return their contents as JSON for bookkeeping.
 
@@ -20,6 +20,7 @@ Rules:
 - bill_no is the invoice, bill or receipt number exactly as written, keeping leading zeros.
 - handwritten is true if the amounts, number or date are handwritten.
 - is_receipt is false if the document is not a receipt, bill or invoice.
+- supplier is the business that issued the document, as printed (often at the top or in a logo). supplier_details holds what else identifies them, exactly as printed: phone, vat_number (VAT registration or TIN) and address, each null if not shown. Fill these even when the name is hard to read.
 - suggested_category is a short bookkeeping category such as "Food and beverage cost", "Liquor", "Supplies", "Utilities", "Fuel" or "Repairs".
 
 JSON shape:
@@ -42,7 +43,8 @@ JSON shape:
       "amount": number | null, "tax_code": "NO_VAT" | "VAT_17_5" | "OTHER" | null, "tax_amount": number | null,
       "confidence": number }
   ],
-  "notes": string | null
+  "notes": string | null,
+  "supplier_details": { "phone": string | null, "vat_number": string | null, "address": string | null } | null
 }`;
 
 export const USER_PROMPT = "Extract this document as JSON following the rules.";

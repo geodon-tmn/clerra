@@ -152,5 +152,15 @@ export function normalizeReply(input: unknown): unknown {
       confidence: toConfidence(l.confidence, 0.7),
     })),
     notes: typeof v.notes === "string" ? v.notes : v.notes == null ? null : JSON.stringify(v.notes),
+    supplier_details: (() => {
+      const d = isObj(v.supplier_details) ? v.supplier_details : {};
+      const one = (x: unknown) => (isObj(x) && "value" in x ? str(x.value) : str(x));
+      const out = {
+        phone: one(d.phone ?? v.supplier_phone ?? v.phone),
+        vat_number: one(d.vat_number ?? d.vat_reg_no ?? d.tin ?? v.vat_number ?? v.supplier_vat_number),
+        address: one(d.address ?? v.supplier_address),
+      };
+      return out.phone || out.vat_number || out.address ? out : null;
+    })(),
   };
 }

@@ -12,7 +12,8 @@ export type Flag = {
     | "VAT_RATE"
     | "FUTURE_DATE"
     | "OLD_DATE"
-    | "VAT_INFERRED";
+    | "VAT_INFERRED"
+    | "SUPPLIER_GUESS";
   message: string;
   field?: string;
 };
@@ -36,6 +37,8 @@ export function runChecks(e: Extraction, today: Date = new Date()): Flag[] {
   for (const name of required) {
     const f = e[name];
     if (f.value === null) flags.push({ code: "MISSING_FIELD", field: name, message: `${name} is missing.` });
+    else if (name === "supplier" && e.supplier_match && f.confidence < s.confidenceThreshold)
+      flags.push({ code: "SUPPLIER_GUESS", field: "supplier", message: `Supplier suggested as ${e.supplier_match.matched} (${e.supplier_match.reasons.join(", ")}); read as ${e.supplier_match.read ?? "nothing"}.` });
     else if (f.confidence < s.confidenceThreshold)
       flags.push({ code: "LOW_CONFIDENCE", field: name, message: `${name} read with low confidence (${f.confidence.toFixed(2)}).` });
   }

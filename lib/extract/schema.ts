@@ -40,6 +40,15 @@ export const Extraction = z.object({
   suggested_category: field(z.string()),
   lines: z.array(Line),
   notes: z.string().nullable(),
+  /** What else identifies the supplier, for recognising them on later receipts (EXT-07). */
+  supplier_details: z
+    .object({ phone: z.string().nullable(), vat_number: z.string().nullable(), address: z.string().nullable() })
+    .nullable()
+    .optional(),
+  /** Set when the supplier was matched or suggested from the business's suppliers (EXT-07). */
+  supplier_match: z
+    .object({ read: z.string().nullable(), matched: z.string(), score: z.number(), how: z.enum(["name", "history"]), reasons: z.array(z.string()) })
+    .optional(),
 });
 export type Extraction = z.infer<typeof Extraction>;
 
