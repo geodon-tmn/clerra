@@ -2,6 +2,9 @@ import Link from "next/link";
 import { getDb } from "@/db";
 import { toRow } from "@/components/app/entries";
 import { needsAttention } from "@/components/app/format";
+import { EntriesTable } from "@/components/app/EntriesTable";
+import { PeriodPicker } from "@/components/app/PeriodPicker";
+import { inPeriod, periodLabel, periodQuery, pickPeriod, yearOptions } from "@/lib/months";
 import { appContext, clientEntries } from "@/lib/app";
 import { listEntries } from "@/lib/documents";
 
@@ -9,10 +12,14 @@ import { listEntries } from "@/lib/documents";
  * Documents that need the business's attention (POR-05): each says what's wrong, in red, with a
  * Review button to fix it or say it looks right.
  */
-export default async function Attention() {
+export default async function Attention({ searchParams }: { searchParams: Promise<{ month?: string; year?: string; view?: string }> }) {
+  const sp = await searchParams;
+  const period = pickPeriod(sp, "all");
+  const asTable = sp.view === "table";
   const { user, client, acting } = await appContext();
   const rows = client ? (await clientEntries()).map(toRow) : [];
-  const todo = rows.filter(needsAttention);
+  const todo = rows.filter((r) => needsAttention(r) && inPeriod(r.month, period));
+  const link = (v: string) => `/app/attention?${periodQuery(period)}${v === "table" ? "&view=table" : ""}`;
   return (
     <>
       <header className="page-head">
@@ -20,13 +27,23 @@ export default async function Attention() {
           <h1 className="page-title">Needs attention</h1>
           <p className="page-sub">Documents we couldn&rsquo;t read fully, or where something doesn&rsquo;t add up. Fix them, or tell us they look right.</p>
         </div>
+        <PeriodPicker years={yearOptions(rows.map((r) => r.month))} year={period.year} month={period.month} />
       </header>
       {client?.managedReview && !acting && todo.length > 0 && (
         <div className="notice notice-ok" role="status">Clerra reviews these for you as part of your service. You can still fix any yourself.</div>
       )}
-      {todo.length === 0 ? (
+      <div className="row-between">
+        <div className="seg" role="tablist" aria-label="Show as">
+          <Link href={link("list")} role="tab" aria-selected={!asTable} className={!asTable ? "on" : undefined}>List</Link>
+          <Link href={link("table")} role="tab" aria-selected={asTable} className={asTable ? "on" : undefined}>Full table</Link>
+        </div>
+        <span className="muted small">{todo.length} {todo.length === 1 ? "document" : "documents"}{period.year === "all" ? "" : ` in ${periodLabel(period)}`}</span>
+      </div>
+      {todo.length > 0 && asTable ? (
+        <section className="card card-flush" aria-label="Documents that need attention"><EntriesTable rows={todo} /></section>
+      ) : todo.length === 0 ? (
         <div className="card empty">
-          All clear. Nothing needs your attention.{rows.length > 0 && <> <Link href="/app/documents">See all documents</Link></>}
+          {period.year === "all" ? "All clear. Nothing needs your attention." : `Nothing needs attention in ${periodLabel(period)}.`}{rows.length > 0 && <> <Link href="/app/documents">See all documents</Link></>}
         </div>
       ) : (
         <section className="card attn-card" aria-label="Documents that need attention">
