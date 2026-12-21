@@ -56,7 +56,7 @@ export default async function Statement({ searchParams }: { searchParams: Promis
           <h1 className="page-title">Purchase statement</h1>
           <PeriodPicker years={yearOptions(all.map((r) => r.month))} year={period.year} month={period.month} />
         </div>
-        <Link href="/app/exports" className="btn btn-primary">
+        <Link href={`/app/exports?${periodQuery(period)}`} className="btn btn-primary">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M12 15V4M7 9l5-5 5 5M4 20h16" /></svg>
           Export
         </Link>

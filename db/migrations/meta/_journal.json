@@ -78,6 +78,13 @@
       "when": 1797857286039,
       "tag": "0010_password_sign_in",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797881455066,
+      "tag": "0011_exports",
+      "breakpoints": true
     }
   ]
 }

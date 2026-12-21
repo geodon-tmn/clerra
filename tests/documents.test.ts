@@ -474,6 +474,30 @@ describe("fixing entries (POR-05, AUD-02)", () => {
     expect(entryStatus(by(unnamed.id)).reasons).toContain("Check the supplier: we matched it from your earlier receipts.");
   });
 
+  it("exports ready bills, marks them Exported, and offers them again after a change (EXP-04)", async () => {
+    const { listEntries, entryStatus, changeEntryField } = await import("@/lib/documents");
+    const { planExport, recordExport, buildExport } = await import("@/lib/exports");
+    const period = { year: 2026, month: 11 } as const;
+    const ok = await acceptUpload(db, owner, { name: "ok.png", bytes: png });
+    await processDocument(db, ok.id, fake(islandProduce()), today);
+    const bad = await acceptUpload(db, owner, { name: "bad.png", bytes: Buffer.concat([png, Buffer.from([9])]) });
+    await processDocument(db, bad.id, fake({ ...islandProduce(), bill_no: { value: "46", confidence: 0.95 }, total: { value: null, confidence: 0 } }), today);
+    let plan = await planExport(db, owner, clientId, { period, onlyNew: true });
+    expect(plan.bills.map((b) => b.id)).toEqual([ok.id]);
+    expect(plan.counts).toMatchObject({ ready: 1, attention: 1 });
+    const { rows } = buildExport("qbo", plan.bills, plan.tax);
+    await recordExport(db, owner, clientId, { format: "qbo", period: "November 2026", fileName: "x.csv", bills: plan.bills, rows });
+    const status = async (id: string) => entryStatus((await listEntries(db, owner, clientId)).find((e) => e.id === id)!).label;
+    expect(await status(ok.id)).toBe("Exported");
+    expect((await planExport(db, owner, clientId, { period, onlyNew: true })).bills).toHaveLength(0);
+    expect((await planExport(db, owner, clientId, { period, onlyNew: false })).bills).toHaveLength(1);
+    await new Promise((r) => setTimeout(r, 5));
+    await changeEntryField(db, owner, ok.id, { field: "category", value: "Supplies" });
+    expect(await status(ok.id)).toBe("Ready");
+    plan = await planExport(db, owner, clientId, { period, onlyNew: true });
+    expect(plan.bills[0]?.category).toBe("Supplies");
+  });
+
   it("only the business can edit its own entries", async () => {
     const { updateEntry, markLooksRight } = await import("@/lib/documents");
     const d = await acceptUpload(db, owner, { name: "d.png", bytes: png });
