@@ -3,12 +3,12 @@ import { getDb } from "@/db";
 import { toRow } from "@/components/app/entries";
 import { Source, StatusPill } from "@/components/app/EntriesTable";
 import { amount, billDate, needsAttention, shortDay } from "@/components/app/format";
-import { MonthPicker } from "@/components/app/MonthPicker";
+import { PeriodPicker } from "@/components/app/PeriodPicker";
 import { Uploader } from "@/components/app/Uploader";
 import { appContext, clientEntries, greeting } from "@/lib/app";
 import { listEntries } from "@/lib/documents";
 import { resumeWaiting } from "@/lib/jobs";
-import { monthOptions, pickMonth } from "@/lib/months";
+import { inPeriod, periodLabel, periodQuery, pickPeriod, yearOptions } from "@/lib/months";
 
 const I = {
   received: <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h6" />,
@@ -29,12 +29,12 @@ const Stat = ({ icon, label, value, tone, href }: { icon: React.ReactNode; label
 };
 
 /** Home: what needs attention, what's ready, adding documents, and the latest ones (POR-01). */
-export default async function AppHome({ searchParams }: { searchParams: Promise<{ month?: string }> }) {
+export default async function AppHome({ searchParams }: { searchParams: Promise<{ month?: string; year?: string }> }) {
   const { user, client, acting } = await appContext();
   void resumeWaiting().catch(() => {});
-  const month = pickMonth((await searchParams).month);
+  const period = pickPeriod(await searchParams);
   const rows = client ? (await clientEntries()).map(toRow) : [];
-  const inMonth = rows.filter((r) => r.month === month);
+  const inMonth = rows.filter((r) => inPeriod(r.month, period));
   const processing = rows.filter((r) => r.status.label === "Processing").length;
   const attention = rows.filter(needsAttention);
   const ready = rows.filter((r) => r.status.label === "Ready").length;
@@ -51,7 +51,7 @@ export default async function AppHome({ searchParams }: { searchParams: Promise<
             {ready} {ready === 1 ? "is" : "are"} ready to export.
           </p>
         </div>
-        <MonthPicker months={monthOptions(rows.map((r) => r.month))} value={month} />
+        <PeriodPicker years={yearOptions(rows.map((r) => r.month))} year={period.year} month={period.month} />
       </header>
 
       {inactive && (
@@ -61,7 +61,7 @@ export default async function AppHome({ searchParams }: { searchParams: Promise<
       )}
 
       <div className="stat-grid">
-        <Stat icon={I.received} label="Received this month" value={inMonth.length} href={`/app/documents?month=${month}`} />
+        <Stat icon={I.received} label={`Received in ${periodLabel(period)}`.replace("in all time", "(all time)")} value={inMonth.length} href={`/app/documents?${periodQuery(period)}`} />
         <Stat icon={I.processing} label="Processing" value={processing} />
         <Stat icon={I.attention} label="Needs attention" value={attention.length} tone="warn" href="/app/attention" />
         <Stat icon={I.ready} label="Ready to export" value={ready} href="/app/statement" />

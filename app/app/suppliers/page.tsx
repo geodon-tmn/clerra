@@ -1,20 +1,20 @@
 import { getDb } from "@/db";
 import { toRow } from "@/components/app/entries";
 import { amount, shortDay } from "@/components/app/format";
-import { MonthPicker } from "@/components/app/MonthPicker";
+import { PeriodPicker } from "@/components/app/PeriodPicker";
 import { appContext, clientEntries } from "@/lib/app";
 import { listImported } from "@/lib/clients";
 import { listEntries } from "@/lib/documents";
-import { monthLabel, monthOptions, pickMonth } from "@/lib/months";
+import { inPeriod, periodLabel, pickPeriod, yearOptions } from "@/lib/months";
 
 /** Who the business buys from: documents and spend per supplier for a month. */
-export default async function Suppliers({ searchParams }: { searchParams: Promise<{ month?: string }> }) {
+export default async function Suppliers({ searchParams }: { searchParams: Promise<{ month?: string; year?: string }> }) {
   const { user, client } = await appContext();
-  const month = pickMonth((await searchParams).month, true);
+  const period = pickPeriod(await searchParams);
   const db = await getDb();
   const all = client ? (await clientEntries()).map(toRow) : [];
   const list = client ? (await listImported(db, user, client.id)).suppliers : [];
-  const rows = all.filter((r) => r.supplier && r.status.label !== "Processing" && (month === "all" || r.month === month));
+  const rows = all.filter((r) => r.supplier && r.status.label !== "Processing" && inPeriod(r.month, period));
   const by = new Map<string, { name: string; docs: number; total: number; last: string | null; known: boolean }>();
   const known = new Set(list.map((s) => s.name.toLowerCase()));
   for (const r of rows) {
@@ -32,9 +32,9 @@ export default async function Suppliers({ searchParams }: { searchParams: Promis
       <header className="page-head">
         <div>
           <h1 className="page-title">Suppliers</h1>
-          <p className="page-sub">{month === "all" ? "Everyone you've bought from" : `Who you bought from in ${monthLabel(month)}`}. {list.length > 0 && `${list.length} suppliers on your list from your books.`}</p>
+          <p className="page-sub">{period.year === "all" ? "Everyone you've bought from" : `Who you bought from in ${periodLabel(period)}`}. {list.length > 0 && `${list.length} suppliers on your list from your books.`}</p>
         </div>
-        <MonthPicker months={monthOptions(all.map((r) => r.month))} value={month} allowAll />
+        <PeriodPicker years={yearOptions(all.map((r) => r.month))} year={period.year} month={period.month} />
       </header>
       <section className="card card-flush">
         {suppliers.length === 0 ? (
