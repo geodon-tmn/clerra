@@ -23,3 +23,12 @@ export async function userWithRole(roles: Role[]): Promise<User | null> {
   const user = await currentUser();
   return user && roles.includes(user.role) ? user : null;
 }
+
+/** Set the sign-in cookie from a server action (same settings as setSessionCookie). */
+export async function setSessionCookieFromAction(token: string) {
+  const { headers } = await import("next/headers");
+  const { SESSION_TTL_DAYS } = await import("./core");
+  const h = await headers();
+  const https = (h.get("x-forwarded-proto") ?? "").split(",")[0].trim() === "https";
+  (await cookies()).set(SESSION_COOKIE, token, { httpOnly: true, sameSite: "lax", secure: https, path: "/", maxAge: SESSION_TTL_DAYS * 86_400 });
+}

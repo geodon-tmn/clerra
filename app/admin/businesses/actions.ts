@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getDb } from "@/db";
 import { requireUser } from "@/lib/auth";
-import { addPerson, addStarterAccounts, addStarterTaxCodes, clearList, deleteClient, ClientInput, createClient, importList, removePerson, setClientStatus, updateClient } from "@/lib/clients";
+import { addPerson, newSetupCodeFor, addStarterAccounts, addStarterTaxCodes, clearList, deleteClient, ClientInput, createClient, importList, removePerson, setClientStatus, updateClient } from "@/lib/clients";
 import { parseImport, type ImportKind } from "@/lib/imports";
 import { getLead, setLeadStatus } from "@/lib/leads";
 import { STARTER_KINDS, type StarterKind } from "@/lib/starter-chart";
@@ -73,7 +73,19 @@ export async function addBusinessPerson(id: string, formData: FormData) {
     const msg = e instanceof Error && "issues" in e ? (e as unknown as { issues: { message: string }[] }).issues[0].message : (e as Error).message;
     redirect(back(id, "people", { error: msg }));
   }
-  redirect(back(id, "people", { ok: "Added. They can sign in with that email." }));
+  redirect(back(id, "people", { ok: "Added. Now make their setup code and send it to them." }));
+}
+
+/** Make a setup code for a person and hand it back to show once on screen (never in the address). */
+export async function makeSetupCode(id: string, personId: string): Promise<{ code: string } | { error: string }> {
+  const user = await requireUser(["admin"]);
+  try {
+    const code = await newSetupCodeFor(await getDb(), user, id, personId);
+    revalidatePath(`/admin/businesses/${id}`);
+    return { code };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
 }
 
 export async function removeBusinessPerson(id: string, personId: string) {

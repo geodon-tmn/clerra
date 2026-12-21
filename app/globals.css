@@ -548,3 +548,10 @@ table.recent-table, table.statement { width: 100%; border-collapse: collapse; fo
 .review-card { display: flex; align-items: center; justify-content: space-between; gap: 12px 20px; flex-wrap: wrap; }
 .review-card.on { border-color: #1d4f91; box-shadow: inset 4px 0 0 #1d4f91; }
 .badge-info { background: #e8f0fb; color: #1d4f91; }
+
+/* Setup codes in the admin People step */
+.person-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; max-width: 360px; }
+.setup-code { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid #1d4f91; border-radius: 12px; background: #f3f7fd; }
+.setup-code .code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 22px; letter-spacing: 0.08em; }
+li.row-between:has(.setup-code) { flex-wrap: wrap; }
+.person-actions:has(.setup-code) { flex-basis: 100%; max-width: none; justify-content: flex-start; }

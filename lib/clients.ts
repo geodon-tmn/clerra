@@ -123,6 +123,20 @@ export async function addPerson(db: Database, user: User, clientId: string, inpu
   return p;
 }
 
+/**
+ * A new setup code for one of the business's people: for their first sign-in, or to reset a
+ * forgotten password (it clears the old one and signs them out). Admins only; shown once.
+ */
+export async function newSetupCodeFor(db: Database, user: User, clientId: string, personId: string) {
+  mustBeAdmin(user);
+  const [p] = await db.select().from(users).where(and(eq(users.id, personId), eq(users.clientId, clientId)));
+  if (!p) throw new Error("Person not found.");
+  const { issueSetupCode } = await import("@/lib/auth/core");
+  const code = await issueSetupCode(db, p.id);
+  await audit(db, { userId: user.id, clientId, objectType: "user", objectId: p.id, action: p.passwordHash ? "reset_password" : "setup_code" });
+  return code;
+}
+
 export async function removePerson(db: Database, user: User, clientId: string, personId: string) {
   mustBeAdmin(user);
   const [p] = await db.delete(users).where(and(eq(users.id, personId), eq(users.clientId, clientId))).returning();
