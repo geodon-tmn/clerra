@@ -25,9 +25,12 @@ export function testProvider(): Provider | null {
     async call(file) {
       await new Promise((r) => setTimeout(r, 800));
       // A file named like "blurry…" reads with problems: no date, an unclear total, another bill number.
+      // A file named like "not-a-receipt…" isn't a receipt (a menu, a photo sent by mistake).
       const r = /blurry/i.test(file.name)
         ? { ...reply, date: { value: null, confidence: 0 }, total: { value: 47, confidence: 0.4 }, bill_no: { value: "77", confidence: 0.95 } }
-        : reply;
+        : /not-a-receipt/i.test(file.name)
+          ? { ...reply, is_receipt: false, document_type: "other", supplier: { value: null, confidence: 0 }, total: { value: null, confidence: 0 }, lines: [] }
+          : reply;
       return { text: JSON.stringify(r), inputTokens: 0, outputTokens: 0 };
     },
   };

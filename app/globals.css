@@ -588,3 +588,8 @@ li.row-between:has(.setup-code) { flex-wrap: wrap; }
 .period .month-picker select:disabled { color: var(--muted); cursor: default; }
 .period-all { min-height: 44px; }
 .period-all.on { background: var(--evergreen); border-color: var(--evergreen); color: #fff; }
+
+/* Review and delete side by side in the Needs attention list */
+.attn-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end; grid-column: 2; }
+.attn-actions .confirm-box { flex-basis: 100%; }
+@media (min-width: 600px) { .attn-actions { grid-column: auto; } }

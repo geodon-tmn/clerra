@@ -2,6 +2,7 @@
 
 import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import { notePage } from "./lastPage";
 
 /**
  * A thin bar across the top from the moment a link inside the app is clicked until the new page
@@ -11,7 +12,11 @@ export function NavProgress() {
   const path = usePathname();
   const params = useSearchParams();
   const [busy, setBusy] = useState(false);
-  useEffect(() => setBusy(false), [path, params]);
+  useEffect(() => {
+    setBusy(false);
+    const q = params.toString();
+    notePage(path + (q ? `?${q}` : ""));
+  }, [path, params]);
   useEffect(() => {
     const onClick = (e: MouseEvent) => {
       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;

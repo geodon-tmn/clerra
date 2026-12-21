@@ -356,9 +356,13 @@ export async function recheckDocument(db: Database, doc: Document) {
 export async function deleteDocuments(db: Database, user: User, ids: string[]): Promise<number> {
   const unique = [...new Set(ids)].filter((id) => /^[0-9a-f-]{36}$/i.test(id)).slice(0, 500);
   if (!unique.length) return 0;
-  if (!user.clientId || isStaffRole(user.role)) throw new Forbidden();
+  // The business's owner deletes any of its documents, its staff the ones they sent. A Clerra admin
+  // can delete any (e.g. a document sent by mistake); reviewers can't. Deleting hides a document
+  // and leaves it out of exports; the original is kept and an admin can restore it (AUD-02).
+  const isAdmin = user.role === "admin";
+  if (!isAdmin && (!user.clientId || isStaffRole(user.role))) throw new Forbidden();
   const rows = await db.select().from(documents).where(and(inArray(documents.id, unique), isNull(documents.deletedAt)));
-  const mine = rows.filter((d) => d.clientId === user.clientId && (user.role === "owner" || d.uploadedBy === user.id));
+  const mine = isAdmin ? rows : rows.filter((d) => d.clientId === user.clientId && (user.role === "owner" || d.uploadedBy === user.id));
   if (mine.length !== rows.length) throw new Forbidden();
   if (!mine.length) return 0;
   const now = new Date();

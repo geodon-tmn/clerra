@@ -5,6 +5,7 @@ import { amount, toRow } from "@/components/app/entries";
 import { EntryEditor } from "@/components/app/EntryEditor";
 import { listImported } from "@/lib/clients";
 import { DeleteReceiptButton } from "@/components/app/DeleteReceiptButton";
+import { BackLink } from "@/components/app/BackLink";
 import { appContext, clientEntries } from "@/lib/app";
 import { currentExtraction } from "@/lib/documents";
 
@@ -26,7 +27,7 @@ export default async function Receipt({ params }: { params: Promise<{ id: string
 
   return (
     <>
-      <Link href="/app/documents" className="small">← Documents</Link>
+      <BackLink />
       <header className="app-head row-between">
         <h1 className="display" style={{ wordBreak: "break-word" }}>{r.supplier ?? r.fileName}</h1>
         <span className={`badge badge-${r.status.tone}`}>{r.status.label}</span>
@@ -34,6 +35,11 @@ export default async function Receipt({ params }: { params: Promise<{ id: string
       {r.status.reasons.length > 0 && (
         <div className="notice notice-error" role="status">
           <ul className="reasons">{r.status.reasons.map((t) => <li key={t}>{t}</li>)}</ul>
+          {r.notReceipt && (!acting || user.role === "admin") && (
+            <div style={{ marginTop: 8 }}>
+              <DeleteReceiptButton id={r.id} label={r.fileName} notReceipt />
+            </div>
+          )}
           {r.duplicateOf && <Link href={`/app/documents/${r.duplicateOf}`}>See the earlier receipt</Link>}
         </div>
       )}
@@ -113,7 +119,7 @@ export default async function Receipt({ params }: { params: Promise<{ id: string
         </section>
       </div>
       <div className="row-end">
-        {!acting && <DeleteReceiptButton id={r.id} label={r.supplier ? `the ${r.supplier} receipt` : r.fileName} />}
+        {(!acting || user.role === "admin") && <DeleteReceiptButton id={r.id} label={r.supplier ? `the ${r.supplier} receipt` : r.fileName} />}
       </div>
     </>
   );
