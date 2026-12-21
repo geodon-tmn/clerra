@@ -85,6 +85,16 @@ export function runChecks(e: Extraction, today: Date = new Date()): Flag[] {
     }
   }
 
+  // VAL-04 for dates: a date read with fair confidence that falls where receipts' dates fall
+  // (on or shortly before the day it was sent) is accepted rather than called hard to read.
+  if (e.date.value && !e.handwritten && e.date.confidence >= s.dateConfidenceThreshold) {
+    const age = (today.getTime() - new Date(`${e.date.value}T00:00:00Z`).getTime()) / 86_400_000;
+    if (age >= -1 && age <= s.recentDays) {
+      const i = flags.findIndex((f) => f.code === "LOW_CONFIDENCE" && f.field === "date");
+      if (i >= 0) flags.splice(i, 1);
+    }
+  }
+
   // VAL-05: dates in the future or older than the allowed window.
   if (e.date.value) {
     const d = new Date(`${e.date.value}T00:00:00Z`);

@@ -8,6 +8,13 @@ export const SETTINGS = {
   amountTolerance: 0.02,
   /** Tolerance for lines adding up to the total (LIN-03). */
   lineTolerance: 0.05,
-  /** Dates older than this are flagged (VAL-05). */
-  maxAgeDays: 90,
+  /**
+   * A date read with at least this confidence is accepted when it's plausible: on or before the day
+   * the document was sent and no more than `recentDays` before it (VAL-04). Dates are the field the
+   * model is most modest about, even when it reads them right.
+   */
+  dateConfidenceThreshold: 0.5,
+  recentDays: 62,
+  /** Dates older than this are flagged, usually a misread year (VAL-05). */
+  maxAgeDays: 365,
 } as const;
