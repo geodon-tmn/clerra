@@ -64,7 +64,27 @@ describe("runChecks", () => {
     future.date.value = "2027-01-15";
     expect(codes(future)).toContain("FUTURE_DATE");
     const old = islandProduce();
-    old.date.value = "2026-06-01";
+    old.date.value = "2025-06-01"; // more than a year before
     expect(codes(old)).toContain("OLD_DATE");
+  });
+});
+
+describe("date tolerance (VAL-04, VAL-05)", () => {
+  const sent = new Date("2026-12-21T15:00:00Z");
+  const withDate = (value: string, confidence: number, handwritten = false) => ({ ...islandProduce(), handwritten, date: { value, confidence } });
+  const dateFlags = (e: ReturnType<typeof withDate>) => runChecks(e, sent).filter((f) => f.field === "date").map((f) => f.code);
+  it("accepts a plausible date the model was modest about", () => {
+    expect(dateFlags(withDate("2026-12-18", 0.7))).toEqual([]);
+    expect(dateFlags(withDate("2026-11-02", 0.55))).toEqual([]);
+  });
+  it("still flags unlikely or very unsure dates", () => {
+    expect(dateFlags(withDate("2026-12-18", 0.4))).toEqual(["LOW_CONFIDENCE"]); // too unsure
+    expect(dateFlags(withDate("2026-08-01", 0.7))).toEqual(["LOW_CONFIDENCE"]); // unsure and months back
+    expect(dateFlags(withDate("2026-12-18", 0.7, true))).toEqual(["LOW_CONFIDENCE"]); // handwritten
+    expect(dateFlags(withDate("2027-01-30", 0.95))).toEqual(["FUTURE_DATE"]);
+    expect(dateFlags(withDate("2025-11-30", 0.95))).toEqual(["OLD_DATE"]); // likely a misread year
+  });
+  it("doesn't flag an older receipt read clearly", () => {
+    expect(dateFlags(withDate("2026-07-15", 0.95))).toEqual([]);
   });
 });

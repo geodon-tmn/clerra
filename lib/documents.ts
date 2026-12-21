@@ -175,7 +175,7 @@ const summaryOf = (e: Extraction) => ({
 });
 
 /** Bump when the checks or the VAT working-out change: saved readings are re-checked, without calling the model. */
-export const CHECKS_VERSION = 3;
+export const CHECKS_VERSION = 4;
 /** Readings tried before a document is marked "Couldn't read". */
 export const MAX_ATTEMPTS = 3;
 const NO_MODEL = "Waiting for the AI model to be set up (ANTHROPIC_API_KEY and ANTHROPIC_MODEL in Secrets).";
@@ -628,7 +628,7 @@ const PLAIN: Record<string, (f: DocFlag) => string> = {
   LINES_MISMATCH: () => "The items don't add up to the total.",
   VAT_RATE: () => "The VAT doesn't match the standard rate.",
   FUTURE_DATE: () => "The date is in the future.",
-  OLD_DATE: () => "The date is more than 90 days ago.",
+  OLD_DATE: () => "The date is more than a year ago. Check the year.",
   SUPPLIER_GUESS: () => "Check the supplier: we matched it from your earlier receipts.",
 };
 const FIELD_NAMES: Record<string, string> = { supplier: "supplier", date: "date", total: "total", subtotal: "subtotal", vat: "VAT", bill_no: "bill number", currency: "currency" };
