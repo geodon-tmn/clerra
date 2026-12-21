@@ -24,7 +24,7 @@ const brief = (d: Awaited<ReturnType<typeof listDocuments>>[number]) => ({
 /** Upload one file from the customer app (CAP-04). The app sends several files one request each. */
 export async function POST(req: Request) {
   const user = await currentUser();
-  if (!user || (user.role !== "owner" && user.role !== "staff")) return NextResponse.json({ error: "Sign in to upload." }, { status: 401 });
+  if (!user || (user.role !== "owner" && user.role !== "staff" && user.role !== "admin")) return NextResponse.json({ error: "Sign in to upload." }, { status: 401 });
   const length = Number(req.headers.get("content-length") ?? 0);
   if (length > MAX_UPLOAD_BYTES + 1024 * 1024) return NextResponse.json({ error: "That file is larger than 20 MB." }, { status: 413 });
   let form: FormData;
@@ -37,7 +37,8 @@ export async function POST(req: Request) {
   if (!(file instanceof File)) return NextResponse.json({ error: "No file was sent." }, { status: 400 });
   try {
     const db = await getDb();
-    const doc = await acceptUpload(db, user, { name: file.name, bytes: Buffer.from(await file.arrayBuffer()) });
+    const forClient = typeof form.get("clientId") === "string" ? String(form.get("clientId")) : undefined;
+    const doc = await acceptUpload(db, user, { name: file.name, bytes: Buffer.from(await file.arrayBuffer()) }, "upload", forClient);
     enqueue(doc.id);
     void resumeWaiting().catch(() => {});
     return NextResponse.json({ document: brief(doc) }, { status: 201 });
@@ -52,9 +53,17 @@ export async function POST(req: Request) {
 /** The signed-in person's recent documents, for live status on the upload screen. */
 export async function GET(req: Request) {
   const user = await currentUser();
-  if (!user?.clientId) return NextResponse.json({ error: "Sign in." }, { status: 401 });
-  const ids = new URL(req.url).searchParams.get("ids")?.split(",").filter(Boolean);
+  const url = new URL(req.url);
+  // Admins following uploads they sent for a business name it; everyone else sees their own business.
+  const clientId = user?.role === "admin" ? url.searchParams.get("clientId") : user?.clientId;
+  if (!user || !clientId) return NextResponse.json({ error: "Sign in." }, { status: 401 });
+  const ids = url.searchParams.get("ids")?.split(",").filter(Boolean);
   const db = await getDb();
-  const rows = await listDocuments(db, user, user.clientId, ids ? 200 : 20);
+  let rows;
+  try {
+    rows = await listDocuments(db, user, clientId, ids ? 200 : 20);
+  } catch {
+    return NextResponse.json({ error: "Not allowed." }, { status: 403 });
+  }
   return NextResponse.json({ documents: (ids ? rows.filter((r) => ids.includes(r.id)) : rows).map(brief) });
 }

@@ -77,7 +77,7 @@ export default async function Business({ params, searchParams }: { params: Promi
           {client.status === "active" ? "Active" : client.status === "paused" ? "Paused" : "Setting up"}
         </span>
       </div>
-      <Link href={`/admin/businesses/${id}/documents`} className="btn" style={{ alignSelf: "flex-start" }}>Documents ({docCount})</Link>
+      <Link href={`/admin/businesses/${id}/documents`} className="btn" style={{ alignSelf: "flex-start" }}>Documents ({docCount}) and upload</Link>
 
       <section className={`card review-card${client.managedReview ? " on" : ""}`} aria-labelledby="review-h">
         <div>

@@ -6,6 +6,7 @@ import { requireUser } from "@/lib/auth";
 import { getClient } from "@/lib/clients";
 import { listDocuments } from "@/lib/documents";
 import { queueSize, resumeWaiting } from "@/lib/jobs";
+import { Uploader } from "@/components/app/Uploader";
 
 const STATUS: Record<string, { label: string; cls: string }> = {
   received: { label: "Waiting", cls: "badge-muted" },
@@ -31,6 +32,15 @@ export default async function BusinessDocuments({ params }: { params: Promise<{ 
         <h1 className="display" style={{ margin: 0, fontSize: 28 }}>Documents</h1>
         <span className="muted small">{q.running + q.waiting > 0 ? `${q.running} reading, ${q.waiting} waiting` : "Queue empty"}</span>
       </div>
+      {user.role === "admin" && (
+        <section className="card stack" aria-labelledby="up-h">
+          <div>
+            <h2 id="up-h" style={{ margin: 0, fontSize: 18 }}>Upload for {client.name}</h2>
+            <p className="muted small" style={{ margin: "4px 0 0" }}>For receipts and bills they&rsquo;ve sent you another way. They&rsquo;re read and shown to the business like any other document, and recorded as sent by you.</p>
+          </div>
+          {client.status === "active" ? <Uploader light clientId={id} openLinks={false} /> : <p className="notice notice-warn" style={{ margin: 0 }}>{client.name} isn&rsquo;t active yet. Activate it to send documents for it.</p>}
+        </section>
+      )}
       {docs.length === 0 ? (
         <div className="card empty">Nothing sent yet.</div>
       ) : (
