@@ -8,5 +8,7 @@ localPort = 3000
 externalPort = 80
 
 [deployment]
+# Reserved VM keeps the app running, so receipts are read in the background even when nobody is using it.
+deploymentTarget = "vm"
 build = ["npm", "run", "build"]
 run = ["npm", "run", "start"]
