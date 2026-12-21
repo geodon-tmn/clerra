@@ -8,6 +8,8 @@
  * than losing the whole receipt.
  */
 
+import { adjustmentKind } from "./adjustments";
+
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -152,6 +154,29 @@ export function normalizeReply(input: unknown): unknown {
       confidence: toConfidence(l.confidence, 0.7),
     })),
     notes: typeof v.notes === "string" ? v.notes : v.notes == null ? null : JSON.stringify(v.notes),
+    adjustments: (() => {
+      // A list, or separate fields such as "empties_deposit": 0.04 or "discount": -2.
+      const out: { description: string; amount: number; kind: "deposit" | "discount" | "fee" | "rounding" | "other" }[] = [];
+      const list = Array.isArray(v.adjustments) ? v.adjustments : Array.isArray(v.other_charges) ? v.other_charges : [];
+      for (const a of list) {
+        if (!isObj(a)) continue;
+        const amount = toNumber(isObj(a.amount) ? a.amount.value : a.amount);
+        const description = str(a.description ?? a.label ?? a.name) ?? "Other charge";
+        if (amount === null || amount === 0) continue;
+        const k = adjustmentKind(`${String(a.kind ?? "")} ${description}`);
+        out.push({ description, amount, kind: (["deposit", "discount", "fee", "rounding", "other"] as const).find((x) => x === a.kind) ?? k?.kind ?? "other" });
+      }
+      if (!out.length)
+        for (const key of ["empties_deposit", "deposit", "bottle_deposit", "discount", "rounding", "delivery_fee", "delivery", "service_charge"]) {
+          const raw = v[key];
+          const amount = toNumber(isObj(raw) ? raw.value : raw);
+          if (amount === null || amount === 0) continue;
+          const k = adjustmentKind(key)!;
+          out.push({ description: k.name, amount: k.kind === "discount" ? -Math.abs(amount) : amount, kind: k.kind });
+        }
+      return out.length ? out : undefined;
+    })(),
+    date_as_printed: str(v.date_as_printed ?? (isObj(v.date) ? v.date.as_printed : undefined)),
     supplier_details: (() => {
       const d = isObj(v.supplier_details) ? v.supplier_details : {};
       const one = (x: unknown) => (isObj(x) && "value" in x ? str(x.value) : str(x));

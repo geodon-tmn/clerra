@@ -19,6 +19,7 @@ export default async function Receipt({ params }: { params: Promise<{ id: string
   const lists = await listImported(db, user, client.id);
   const r = toRow(entry);
   const reading = await currentExtraction(db, entry).catch(() => null);
+  const dateOrder = reading?.date_order && reading.date.value === r.dateIso ? reading.date_order : null;
   const match = reading?.supplier_match && reading.supplier.value === r.supplier ? reading.supplier_match : null;
   const isPdf = entry.mimeType === "application/pdf";
   const sent = entry.createdAt.toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "America/Barbados" });
@@ -61,12 +62,25 @@ export default async function Receipt({ params }: { params: Promise<{ id: string
                       )}
                     </dd>
                   </div>
-                  <div className={r.flagFields.includes("date") ? "fact-flagged" : undefined}><dt>Date</dt><dd>{r.date ?? (r.noDate ? "No date on the receipt" : "Missing")}</dd></div>
+                  <div className={r.flagFields.includes("date") ? "fact-flagged" : undefined}>
+                    <dt>Date</dt>
+                    <dd>
+                      {r.date ?? (r.noDate ? "No date on the receipt" : "Missing")}
+                      {dateOrder && reading?.date_as_printed && (
+                        <span className="muted small match-note">
+                          Printed as {reading.date_as_printed}, read {dateOrder.order === "MDY" ? "month first" : "day first"}: {dateOrder.basis}.
+                        </span>
+                      )}
+                    </dd>
+                  </div>
                   <div className={r.flagFields.includes("billNo") ? "fact-flagged" : undefined}><dt>Bill number</dt><dd>{r.billNo ?? "–"}</dd></div>
                   <div><dt>Category</dt><dd>{r.category ?? "–"}</dd></div>
                   <div><dt>Paid or unpaid</dt><dd>{r.paid ?? "–"}</dd></div>
                   <div className={r.flagFields.includes("subtotal") ? "fact-flagged" : undefined}><dt>Subtotal</dt><dd className="num">{r.subtotal !== null ? cur + amount(r.subtotal) : "–"}</dd></div>
                   <div className={r.flagFields.includes("vat") ? "fact-flagged" : undefined}><dt>VAT</dt><dd className="num">{r.vat !== null ? cur + amount(r.vat) : "–"}</dd></div>
+                  {entry.adjustments.map((a, i) => (
+                    <div key={i}><dt>{a.description}</dt><dd className="num">{cur + amount(a.amount)}</dd></div>
+                  ))}
                   <div className={`facts-total${r.flagFields.includes("total") ? " fact-flagged" : ""}`}><dt>Total</dt><dd className="num">{r.total !== null ? cur + amount(r.total) : "–"}</dd></div>
                 </dl>
                 {r.lines.length > 0 && (

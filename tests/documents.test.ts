@@ -498,6 +498,17 @@ describe("fixing entries (POR-05, AUD-02)", () => {
     expect(plan.bills[0]?.category).toBe("Supplies");
   });
 
+  it("learns a supplier's month-first dates and reads ambiguous ones that way (EXT-08)", async () => {
+    const { listEntries } = await import("@/lib/documents");
+    const base = islandProduce();
+    const first = await acceptUpload(db, owner, { name: "1.png", bytes: Buffer.concat([png, Buffer.from([31])]) });
+    await processDocument(db, first.id, fake({ ...base, date: { value: "2026-11-28", confidence: 0.95 }, date_as_printed: "11/28/2026" }), today);
+    const next = await acceptUpload(db, owner, { name: "2.png", bytes: Buffer.concat([png, Buffer.from([32])]) });
+    await processDocument(db, next.id, fake({ ...base, bill_no: { value: "46", confidence: 0.95 }, date: { value: "2026-05-11", confidence: 0.8 }, date_as_printed: "11/05/2026" }), today);
+    const e = (await listEntries(db, owner, clientId)).find((x) => x.id === next.id)!;
+    expect(e.docDate).toBe("2026-11-05");
+  });
+
   it("only the business can edit its own entries", async () => {
     const { updateEntry, markLooksRight } = await import("@/lib/documents");
     const d = await acceptUpload(db, owner, { name: "d.png", bytes: png });

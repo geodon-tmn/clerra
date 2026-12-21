@@ -34,6 +34,8 @@ export type ExportBill = {
   paymentStatus: "paid" | "unpaid" | null;
   fileName: string;
   lines: ExportLine[];
+  /** Other charges after VAT (deposit, discount, delivery, rounding): their own lines, without VAT. */
+  adjustments?: { description: string; amount: number }[];
 };
 export type TaxNames = { standard: string; zero: string; other: string };
 export type ExportRow = { billNo: string; supplier: string; date: string; dueDate: string; account: string; description: string; amount: number; taxCode: string; taxAmount: number; currency: string; memo: string; billId: string };
@@ -61,9 +63,16 @@ export const standInBillNo = (id: string) => `CLR-${id.replace(/-/g, "").slice(0
  * lines, or they don't add up) the bill goes in as one line for its subtotal.
  */
 export function bookableLines(b: ExportBill, tax: TaxNames): { description: string; amount: number; taxCode: string; taxAmount: number }[] {
+  const extras = (b.adjustments ?? []).filter((a) => a.amount !== 0).map((a) => ({ description: a.description, amount: r2(a.amount), taxCode: tax.zero, taxAmount: 0 }));
+  return [...goodsLines(b, tax), ...extras];
+}
+
+function goodsLines(b: ExportBill, tax: TaxNames): { description: string; amount: number; taxCode: string; taxAmount: number }[] {
+  const adj = r2((b.adjustments ?? []).reduce((t, a) => t + a.amount, 0));
+  const goodsTotal = b.total === null ? null : r2(b.total - adj);
   const code = (c: string | null, taxAmount: number) => (c === "VAT_17_5" ? tax.standard : c === "NO_VAT" ? tax.zero : c === "OTHER" ? tax.other : taxAmount > 0 ? tax.standard : tax.zero);
   const vat = b.vat ?? 0;
-  const subtotal = b.subtotal ?? (b.total !== null ? r2(b.total - vat) : null);
+  const subtotal = b.subtotal ?? (goodsTotal !== null ? r2(goodsTotal - vat) : null);
   const lines = b.lines.filter((l) => l.amount !== null);
   const sum = r2(lines.reduce((t, l) => t + (l.amount ?? 0), 0));
   if (lines.length && subtotal !== null && close(sum, subtotal)) {
@@ -72,7 +81,7 @@ export function bookableLines(b: ExportBill, tax: TaxNames): { description: stri
       return { description: l.description, amount: r2(l.amount ?? 0), taxCode: code(l.taxCode, t), taxAmount: r2(t) };
     });
   }
-  if (lines.length && b.total !== null && close(sum, b.total) && vat > 0) {
+  if (lines.length && goodsTotal !== null && close(sum, goodsTotal) && vat > 0) {
     return lines.map((l) => {
       const gross = l.amount ?? 0;
       const t = l.taxCode === "VAT_17_5" ? r2(l.taxAmount ?? (gross * SETTINGS.vatRate) / (1 + SETTINGS.vatRate)) : l.taxCode === null ? 0 : r2(l.taxAmount ?? 0);
@@ -162,6 +171,7 @@ export function toExportBill(e: Entry): ExportBill {
     total: num(e.total),
     paymentStatus: e.paymentStatus === "paid" || e.paymentStatus === "unpaid" ? e.paymentStatus : null,
     fileName: e.fileName,
+    adjustments: e.adjustments.map((a) => ({ description: a.description, amount: a.amount })),
     lines: e.lines.map((l) => ({ description: l.description, amount: l.amount, taxCode: l.taxCode, taxAmount: l.taxAmount })),
   };
 }
