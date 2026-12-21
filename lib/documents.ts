@@ -409,6 +409,80 @@ export async function updateEntry(db: Database, user: User, id: string, input: E
 }
 
 /** The business says an entry that was flagged looks right: it stops needing a look. */
+/**
+ * Change one field of an entry from the statement, or confirm it as it is (no value given).
+ * Only that field becomes certain; the rest keep how sure the reading was, and the checks run again
+ * (POR-05). The original reading is kept (AUD-02) and every change is in the audit log.
+ */
+const HEADER_KEY = { supplier: "supplier", date: "date", billNo: "bill_no", category: "suggested_category", paymentStatus: "payment_status", subtotal: "subtotal", vat: "vat", total: "total" } as const;
+export const FieldChange = z.object({
+  field: z.enum(["supplier", "date", "billNo", "category", "paymentStatus", "subtotal", "vat", "total", "lineDescription", "lineAmount"]),
+  line: z.number().int().min(0).max(299).optional(),
+  /** Leave out to confirm the value as it is. */
+  value: z.union([z.string().max(300), z.number().finite(), z.null()]).optional(),
+  /** For the date: the receipt shows no date. */
+  noDate: z.boolean().optional(),
+});
+export type FieldChange = z.input<typeof FieldChange>;
+
+export async function changeEntryField(db: Database, user: User, id: string, input: FieldChange): Promise<Document> {
+  const c = FieldChange.parse(input);
+  const [doc] = await db.select().from(documents).where(and(eq(documents.id, id), isNull(documents.deletedAt)));
+  if (!doc || !canSeeClient(user, doc.clientId) || !(await canEdit(db, user, doc))) throw new Forbidden();
+  if (doc.status === "received" || doc.status === "reading") throw new UploadError("This receipt is still being read. Try again in a moment.");
+  const before = (await currentExtraction(db, doc)) ?? BLANK;
+  const entry: Extraction & { confirmed?: string[] } = structuredClone({ ...before, is_receipt: true });
+  const confirmed = new Set(confirmedFields(before));
+  const confirm = c.value === undefined && !c.noDate;
+  const text = (v: unknown) => (typeof v === "string" ? v.trim() || null : null);
+  const money = (v: unknown) => {
+    if (v === null || v === "") return null;
+    const n = typeof v === "number" ? v : Number(String(v).replace(/[$,\s]/g, ""));
+    if (!Number.isFinite(n)) throw new UploadError("Enter an amount, like 12.50.");
+    return Math.round(n * 100) / 100;
+  };
+
+  if (c.field === "lineDescription" || c.field === "lineAmount") {
+    const i = c.line ?? -1;
+    const line = entry.lines[i];
+    if (!line) throw new UploadError("That item isn't on this receipt any more.");
+    if (c.field === "lineDescription" && !confirm) line.description = text(c.value) ?? "";
+    if (c.field === "lineAmount" && !confirm) {
+      const amount = money(c.value);
+      if (amount !== line.amount) { line.amount = amount; line.unit_price = null; line.tax_amount = null; }
+    }
+    line.confidence = 1;
+    confirmed.add(`lines.${i}`);
+  } else {
+    const key = HEADER_KEY[c.field];
+    let value: unknown = entry[key].value;
+    if (c.field === "date") {
+      if (c.noDate) value = null;
+      else if (!confirm) {
+        value = text(c.value);
+        if (value !== null && !/^\d{4}-\d{2}-\d{2}$/.test(String(value))) throw new UploadError("Enter the date.");
+      } else if (value === null) throw new UploadError("Enter the date, or choose No date.");
+    } else if (c.field === "subtotal" || c.field === "vat" || c.field === "total") {
+      if (!confirm) value = money(c.value);
+    } else if (c.field === "paymentStatus") {
+      if (!confirm) value = c.value === "paid" || c.value === "unpaid" ? c.value : null;
+    } else if (!confirm) value = text(c.value);
+    if (confirm && value === null && c.field !== "date") throw new UploadError("There's nothing to confirm yet. Fill it in.");
+    (entry[key] as { value: unknown; confidence: number }) = { value, confidence: 1 };
+    confirmed.add(key);
+  }
+  entry.confirmed = [...confirmed];
+  const flags = checksForEntry(entry, doc.createdAt);
+  await applyReading(db, doc, entry, flags);
+  const [saved] = await db
+    .update(documents)
+    .set({ entry, editedAt: new Date(), editedBy: user.id, reviewedAt: null, reviewedBy: null, status: "checking", error: null })
+    .where(eq(documents.id, id))
+    .returning();
+  await audit(db, { userId: user.id, clientId: doc.clientId, objectType: "document", objectId: id, action: confirm ? "confirm_field" : "edit_field", oldValue: before, newValue: { field: c.field, line: c.line ?? null, value: c.value ?? null, noDate: c.noDate ?? false } });
+  return saved;
+}
+
 export async function markLooksRight(db: Database, user: User, id: string) {
   const [doc] = await db.select().from(documents).where(and(eq(documents.id, id), isNull(documents.deletedAt)));
   if (!doc || !canSeeClient(user, doc.clientId) || !(await canEdit(db, user, doc))) throw new Forbidden();
@@ -538,13 +612,32 @@ export type Entry = Document & {
   noDate: boolean;
 };
 
+/** Which entry fields each kind of check is about, for confirming a check field by field. */
+const FLAG_FIELDS: Record<string, (field?: string) => string[]> = {
+  LOW_CONFIDENCE: (field) => (field ? [field] : []),
+  TOTAL_MISMATCH: () => ["subtotal", "vat", "total"],
+  LINES_MISMATCH: () => ["total"],
+  VAT_RATE: () => ["vat"],
+  FUTURE_DATE: () => ["date"],
+  OLD_DATE: () => ["date"],
+  HANDWRITTEN: () => ["date", "total"],
+};
+/** Fields the business has checked and confirmed in the statement (kept with their corrected entry). */
+export const confirmedFields = (e: Extraction | null | undefined): string[] => ((e as { confirmed?: string[] } | null)?.confirmed ?? []);
+
 /** The business confirmed the receipt shows no date: stored as date null with confidence 1. */
 export const confirmedNoDate = (e: Extraction | null | undefined) => !!e && e.date.value === null && e.date.confidence === 1;
 
 /** The checks for an entry the business edited: a date they confirmed isn't on the receipt isn't "missing". */
 export function checksForEntry(entry: Extraction, today: Date) {
   const flags = runChecks(entry, today);
-  return confirmedNoDate(entry) ? flags.filter((f) => !(f.code === "MISSING_FIELD" && f.field === "date")) : flags;
+  const confirmed = new Set(confirmedFields(entry));
+  return flags.filter((f) => {
+    if (f.code === "MISSING_FIELD") return !(f.field === "date" && confirmedNoDate(entry));
+    // A warning the business has confirmed, field by field, no longer needs attention.
+    const about = FLAG_FIELDS[f.code]?.(f.field) ?? [];
+    return !(about.length && about.every((k) => confirmed.has(k)));
+  });
 }
 
 /**

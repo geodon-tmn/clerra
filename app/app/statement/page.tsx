@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { getDb } from "@/db";
-import { Val } from "@/components/app/EntriesTable";
+import { Cell, ConfirmBill } from "@/components/app/Cell";
 import { toRow } from "@/components/app/entries";
 import { amount, billDate, needsAttention, shortDay, vatCodeLabel, type EntryRow } from "@/components/app/format";
 import { MonthPicker } from "@/components/app/MonthPicker";
 import { appContext, clientEntries } from "@/lib/app";
-import { listEntries } from "@/lib/documents";
+import { listImported } from "@/lib/clients";
 import { monthOptions, pickMonth } from "@/lib/months";
 
 const matches = (r: EntryRow, q: string) =>
@@ -30,11 +30,24 @@ export default async function Statement({ searchParams }: { searchParams: Promis
   const attention = bills.filter(needsAttention).length;
   const link = (v: string) => `/app/statement?month=${month}&view=${v}${q ? `&q=${encodeURIComponent(q)}` : ""}`;
   const f = (r: EntryRow, k: string) => r.flagFields.includes(k);
+  const accounts = client ? (await listImported(await getDb(), user, client.id)).accounts.map((a) => a.fullName) : [];
+  const busy = (r: EntryRow) => r.status.label === "Processing";
+  const C = {
+    supplier: (r: EntryRow) => <Cell id={r.id} field="supplier" kind="text" label="Supplier" value={r.supplier} display={r.supplier} flag={f(r, "supplier") || (!r.supplier && !busy(r))} editable={r.canEdit} />,
+    billNo: (r: EntryRow) => <Cell id={r.id} field="billNo" kind="text" label="Bill number" value={r.billNo} display={r.billNo} flag={f(r, "billNo")} editable={r.canEdit} />,
+    date: (r: EntryRow) =>
+      busy(r) ? <span className="muted">Processing</span> : (
+        <Cell id={r.id} field="date" kind="date" label="Bill date" value={r.dateIso} display={shortDay(billDate(r))} flag={f(r, "date") || (!r.date && !r.noDate)} editable={r.canEdit} noDateAllowed />
+      ),
+    account: (r: EntryRow) => <Cell id={r.id} field="category" kind="account" label="Account" value={r.category} display={r.category} editable={r.canEdit} />,
+    money: (r: EntryRow, k: "subtotal" | "vat" | "total", label: string) => (
+      <Cell id={r.id} field={k} kind="money" label={label} value={r[k]} display={r[k] === null ? null : amount(r[k])} flag={f(r, k) || (k === "total" && r[k] === null && !busy(r))} editable={r.canEdit} />
+    ),
+  };
   const BillNo = ({ r }: { r: EntryRow }) => (
     <Link href={`/app/documents/${r.id}`} className={`bill-link${f(r, "billNo") ? " attn" : ""}`}>{r.billNo ?? (r.status.label === "Processing" ? "…" : "No number")}</Link>
   );
-  const Date_ = ({ r }: { r: EntryRow }) => (r.status.label === "Processing" ? <span className="muted">Processing</span> : <Val v={shortDay(billDate(r))} flag={f(r, "date") || (!r.date && !r.noDate)} />);
-  const due = (r: EntryRow) => (r.paymentStatus === "paid" ? <span className="muted">Paid</span> : <Date_ r={r} />);
+  const due = (r: EntryRow) => (r.paymentStatus === "paid" ? <span className="muted">Paid</span> : busy(r) ? "" : <span className={f(r, "date") ? "attn" : undefined}>{shortDay(billDate(r)) ?? ""}</span>);
 
   return (
     <>
@@ -73,6 +86,8 @@ export default async function Statement({ searchParams }: { searchParams: Promis
           {q && <Link href={`/app/statement?month=${month}&view=${view}`} className="btn btn-quiet">Clear</Link>}
         </form>
 
+        {bills.some((r) => r.canEdit) && <p className="muted small table-hint">Click a value to change it. Press ✓ beside a value in red if it&rsquo;s right as it is.</p>}
+        <datalist id="account-list">{accounts.map((a) => <option key={a} value={a} />)}</datalist>
         {bills.length === 0 ? (
           <p className="empty" style={{ margin: 0 }}>{q ? "Nothing matches." : "No bills for this month yet."}</p>
         ) : (
@@ -92,14 +107,14 @@ export default async function Statement({ searchParams }: { searchParams: Promis
                     return lines.map((l, i) => (
                       <tr key={`${r.id}-${i}`} className={`${r.status.tone === "error" ? "row-attn" : ""}${i === 0 ? " bill-start" : ""}`}>
                         <td><BillNo r={r} /></td>
-                        <td className={f(r, "supplier") ? "attn" : undefined}>{r.supplier ?? <span className="attn missing">Missing</span>}</td>
-                        <td className="nowrap"><Date_ r={r} /></td>
+                        <td>{i === 0 ? C.supplier(r) : <span className="muted">{r.supplier}</span>}</td>
+                        <td className="nowrap">{i === 0 ? C.date(r) : <span className="muted">{shortDay(billDate(r))}</span>}</td>
                         <td className="nowrap">{due(r)}</td>
-                        <td>{l ? l.description || <span className="attn missing">No description</span> : r.status.label === "Processing" ? <span className="muted">Being read</span> : <span className="attn missing">No items read</span>}</td>
-                        <td className="small">{r.category ?? <span className="muted">–</span>}</td>
-                        <td className="r num">{l ? <Val v={l.amount === null ? null : amount(l.amount)} flag={flaggedLines && (l.amount === null || l.confidence < 0.85)} /> : <Val v={r.total === null ? null : amount(r.total)} flag={f(r, "total")} />}</td>
+                        <td>{l ? <Cell id={r.id} field="lineDescription" line={i} kind="text" label={`Item ${i + 1} description`} value={l.description} display={l.description || null} flag={flaggedLines && l.confidence < 0.85} missing="No description" editable={r.canEdit} /> : r.status.label === "Processing" ? <span className="muted">Being read</span> : <span className="attn missing">No items read</span>}</td>
+                        <td className="small">{i === 0 ? C.account(r) : <span className="muted">{r.category}</span>}</td>
+                        <td className="r num">{l ? <Cell id={r.id} field="lineAmount" line={i} kind="money" label={`Item ${i + 1} amount`} value={l.amount} display={l.amount === null ? null : amount(l.amount)} flag={flaggedLines && (l.amount === null || l.confidence < 0.85)} editable={r.canEdit} /> : C.money(r, "total", "Total")}</td>
                         <td>{l ? vatCodeLabel(l.taxCode) : ""}</td>
-                        <td className="r num">{l ? (l.taxAmount === null ? (l.taxCode === "NO_VAT" ? "0.00" : "") : amount(l.taxAmount)) : <Val v={r.vat === null ? null : amount(r.vat)} flag={f(r, "vat")} />}</td>
+                        <td className="r num">{l ? (l.taxAmount === null ? (l.taxCode === "NO_VAT" ? "0.00" : "") : amount(l.taxAmount)) : C.money(r, "vat", "VAT")}</td>
                       </tr>
                     ));
                   })}
@@ -117,14 +132,14 @@ export default async function Statement({ searchParams }: { searchParams: Promis
                   {bills.map((r) => (
                     <tr key={r.id} className={r.status.tone === "error" ? "row-attn" : undefined}>
                       <td><BillNo r={r} /></td>
-                      <td className={f(r, "supplier") ? "attn" : undefined}>{r.supplier ?? <span className="attn missing">Missing</span>}</td>
-                      <td className="nowrap"><Date_ r={r} /></td>
+                      <td>{C.supplier(r)}</td>
+                      <td className="nowrap">{C.date(r)}</td>
                       <td className="nowrap">{due(r)}</td>
-                      <td className="small">{r.category ?? <span className="muted">–</span>}</td>
-                      <td className="r num"><Val v={r.subtotal === null ? null : amount(r.subtotal)} flag={f(r, "subtotal")} /></td>
-                      <td className="r num"><Val v={r.vat === null ? null : amount(r.vat)} flag={f(r, "vat")} /></td>
-                      <td className="r num strong"><Val v={r.total === null ? null : amount(r.total)} flag={f(r, "total") || (r.total === null && r.status.label !== "Processing")} /></td>
-                      <td><span className={`pill pill-${r.status.tone}`}>{r.status.label}</span></td>
+                      <td className="small">{C.account(r)}</td>
+                      <td className="r num">{C.money(r, "subtotal", "Subtotal")}</td>
+                      <td className="r num">{C.money(r, "vat", "VAT")}</td>
+                      <td className="r num strong">{C.money(r, "total", "Total")}</td>
+                      <td><span className="status-cell"><span className={`pill pill-${r.status.tone}`}>{r.status.label}</span>{r.status.label === "Needs attention" && r.canEdit && <ConfirmBill id={r.id} />}</span></td>
                     </tr>
                   ))}
                 </tbody>

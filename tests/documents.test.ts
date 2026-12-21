@@ -413,6 +413,40 @@ describe("fixing entries (POR-05, AUD-02)", () => {
     await expect(deleteDocuments(db, admin, [d.id])).rejects.toBeInstanceOf(Forbidden); // fixing, not deleting
   });
 
+  it("changes or confirms one field from the statement, and the checks run again", async () => {
+    const { changeEntryField, listEntries, entryStatus } = await import("@/lib/documents");
+    const d = await acceptUpload(db, owner, { name: "d.png", bytes: png });
+    await processDocument(db, d.id, fake({ ...islandProduce(), date: { value: null, confidence: 0 }, total: { value: islandProduce().total.value, confidence: 0.4 } }), today);
+    let [e] = await listEntries(db, owner, clientId);
+    expect(entryStatus(e).reasons.length).toBe(2); // missing date, unsure total
+    await expect(changeEntryField(db, owner, d.id, { field: "date" })).rejects.toThrow(/date/); // nothing to confirm
+    await changeEntryField(db, owner, d.id, { field: "date", value: "2026-11-24" });
+    [e] = await listEntries(db, owner, clientId);
+    expect(e.docDate).toBe("2026-11-24");
+    expect(entryStatus(e).reasons.length).toBe(1);
+    await changeEntryField(db, owner, d.id, { field: "total" }); // confirm as it is
+    [e] = await listEntries(db, owner, clientId);
+    expect(e.total).toBe(islandProduce().total.value!.toFixed(2));
+    expect(entryStatus(e).label).toBe("Ready");
+    // other fields keep their reading; the original reading is kept
+    expect(e.supplierName).toBe(islandProduce().supplier.value);
+    expect((await getDocument(db, owner, d.id))!.status).toBe("checking");
+  });
+
+  it("records No date and edits line items from the statement", async () => {
+    const { changeEntryField, listEntries } = await import("@/lib/documents");
+    const d = await acceptUpload(db, owner, { name: "d.png", bytes: png });
+    await processDocument(db, d.id, fake({ ...islandProduce(), date: { value: null, confidence: 0 } }), today);
+    await changeEntryField(db, owner, d.id, { field: "date", noDate: true });
+    await changeEntryField(db, owner, d.id, { field: "lineAmount", line: 0, value: "$1,234.567" });
+    await changeEntryField(db, owner, d.id, { field: "lineDescription", line: 0, value: "  Tomatoes, 10 lb " });
+    const [e] = await listEntries(db, owner, clientId);
+    expect(e.noDate).toBe(true);
+    expect(e.lines[0]).toMatchObject({ description: "Tomatoes, 10 lb", amount: 1234.57, confidence: 1 });
+    await expect(changeEntryField(db, owner, d.id, { field: "total", value: "abc" })).rejects.toThrow(/amount/);
+    await expect(changeEntryField(db, owner, d.id, { field: "lineAmount", line: 99, value: 1 })).rejects.toThrow();
+  });
+
   it("only the business can edit its own entries", async () => {
     const { updateEntry, markLooksRight } = await import("@/lib/documents");
     const d = await acceptUpload(db, owner, { name: "d.png", bytes: png });

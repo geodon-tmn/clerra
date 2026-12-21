@@ -561,3 +561,23 @@ li.row-between:has(.setup-code) { flex-wrap: wrap; }
 .nav-progress::after { content: ""; position: absolute; inset: 0; width: 40%; background: var(--evergreen); animation: navp 0.9s ease-in-out infinite; }
 @keyframes navp { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
 @media (prefers-reduced-motion: reduce) { .nav-progress::after { animation: none; width: 100%; } }
+
+/* Changing values in place in the Purchase statement (POR-05) */
+.table-hint { margin: 0; padding: 8px 16px; border-bottom: 1px solid var(--line); background: #fafbfa; }
+.cell { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; max-width: 100%; }
+.cell.saving { opacity: 0.6; }
+.cell-btn { font: inherit; color: inherit; background: none; border: 1px dashed transparent; border-radius: 6px; padding: 4px 6px; margin: -4px -6px; min-height: 32px; text-align: inherit; cursor: text; }
+.cell-btn:hover, .cell-btn:focus-visible { border-color: #b9cbc3; background: #fff; outline: none; }
+.cell-btn.attn { border-color: rgba(180, 35, 24, 0.35); background: #fff6f5; }
+.cell-btn.attn:hover, .cell-btn.attn:focus-visible { border-color: var(--error); }
+.cell-ok { width: 28px; height: 28px; min-height: 28px; border-radius: 50%; border: 1px solid #b9cbc3; background: #fff; color: var(--evergreen); font-weight: 800; padding: 0; cursor: pointer; line-height: 1; }
+.cell-ok:hover, .cell-ok:focus-visible { background: var(--sage); border-color: var(--evergreen); }
+.cell-edit { display: inline-flex; align-items: center; gap: 6px; }
+.cell-edit input { font: inherit; font-size: 15px; min-height: 36px; padding: 4px 8px; border: 1px solid var(--evergreen); border-radius: 8px; width: 9.5em; max-width: 60vw; background: #fff; }
+.cell-edit input.r { text-align: right; width: 7em; }
+.cell-edit input[type="date"] { width: 10.5em; }
+.statement td:nth-child(5) .cell-edit input { width: 16em; }
+.cell-chip { font-size: 12.5px; font-weight: 600; min-height: 32px; padding: 0 10px; border-radius: 999px; border: 1px solid #c9d4cf; background: #fff; color: var(--ink); cursor: pointer; white-space: nowrap; }
+.cell-error { flex-basis: 100%; font-size: 12.5px; color: var(--error); white-space: normal; }
+.status-cell { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.cell-confirm { min-height: 32px; padding: 0 10px; font-size: 13px; }
