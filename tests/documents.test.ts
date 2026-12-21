@@ -447,6 +447,17 @@ describe("fixing entries (POR-05, AUD-02)", () => {
     await expect(changeEntryField(db, owner, d.id, { field: "lineAmount", line: 99, value: 1 })).rejects.toThrow();
   });
 
+  it("lets a Clerra admin upload for a business, recorded under the admin", async () => {
+    const { listEntries } = await import("@/lib/documents");
+    await expect(acceptUpload(db, admin, { name: "a.png", bytes: png })).rejects.toBeInstanceOf(Forbidden); // which business?
+    const d = await acceptUpload(db, admin, { name: "a.png", bytes: png }, "upload", clientId);
+    expect(d.clientId).toBe(clientId);
+    expect(d.uploadedBy).toBe(admin.id);
+    expect((await listEntries(db, owner, clientId)).map((e) => e.id)).toContain(d.id);
+    // The business's own people can't send to another business
+    await expect(acceptUpload(db, owner, { name: "a.png", bytes: png }, "upload", "00000000-0000-0000-0000-000000000000")).rejects.toBeInstanceOf(Forbidden);
+  });
+
   it("only the business can edit its own entries", async () => {
     const { updateEntry, markLooksRight } = await import("@/lib/documents");
     const d = await acceptUpload(db, owner, { name: "d.png", bytes: png });

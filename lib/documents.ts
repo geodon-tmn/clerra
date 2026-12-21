@@ -35,11 +35,16 @@ export async function acceptUpload(
   user: User,
   file: { name: string; bytes: Buffer },
   channel: "upload" | "whatsapp" | "email" = "upload",
+  /** An admin sending documents on a business's behalf names the business. */
+  forClientId?: string,
 ): Promise<Document> {
-  if (!user.clientId || isStaffRole(user.role)) throw new Forbidden();
-  const [client] = await db.select().from(clients).where(eq(clients.id, user.clientId));
+  // The business's own people send to their business. A Clerra admin can send for any business;
+  // the upload is recorded under the admin's name.
+  const clientId = isStaffRole(user.role) ? (user.role === "admin" ? forClientId : undefined) : user.clientId;
+  if (!clientId || (!isStaffRole(user.role) && forClientId && forClientId !== user.clientId)) throw new Forbidden();
+  const [client] = await db.select().from(clients).where(eq(clients.id, clientId));
   if (!client) throw new Forbidden();
-  if (client.status !== "active") throw new UploadError("Your account isn't active yet, so documents can't be sent.");
+  if (client.status !== "active") throw new UploadError(isStaffRole(user.role) ? `${client.name} isn't active yet, so documents can't be sent for it.` : "Your account isn't active yet, so documents can't be sent.");
   const name = file.name.trim().slice(0, 200) || "document";
   const mimeType = uploadMime(name);
   if (!mimeType) throw new UploadError(`${name}: use a photo (JPG, PNG, HEIC), a PDF, or a CSV or Excel (.xlsx) file.`);
@@ -76,7 +81,7 @@ export async function acceptUpload(
       duplicateOf: same?.id ?? null,
     })
     .returning();
-  await audit(db, { userId: user.id, clientId: client.id, objectType: "document", objectId: doc.id, action: "upload", newValue: { fileName: name, sizeBytes: doc.sizeBytes, sha256: hash, channel } });
+  await audit(db, { userId: user.id, clientId: client.id, objectType: "document", objectId: doc.id, action: "upload", newValue: { fileName: name, sizeBytes: doc.sizeBytes, sha256: hash, channel, onBehalf: isStaffRole(user.role) } });
   return doc;
 }
 

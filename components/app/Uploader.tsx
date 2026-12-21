@@ -30,7 +30,7 @@ const LABEL: Record<Item["state"], string> = {
   error: "Not sent",
 };
 
-function upload(file: File, onProgress: (p: number) => void): Promise<{ ok: boolean; body: { document?: { id: string; status: Item["state"]; duplicate: boolean }; error?: string } }> {
+function upload(file: File, onProgress: (p: number) => void, clientId?: string): Promise<{ ok: boolean; body: { document?: { id: string; status: Item["state"]; duplicate: boolean }; error?: string } }> {
   return new Promise((resolve) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", "/api/documents");
@@ -45,6 +45,7 @@ function upload(file: File, onProgress: (p: number) => void): Promise<{ ok: bool
     xhr.onerror = () => resolve({ ok: false, body: { error: "No connection. Check your internet and try again." } });
     const form = new FormData();
     form.append("file", file);
+    if (clientId) form.append("clientId", clientId);
     xhr.send(form);
   });
 }
@@ -54,7 +55,7 @@ function upload(file: File, onProgress: (p: number) => void): Promise<{ ok: bool
  * file picker on a phone, several files at once, up to 20 MB each. Shows each file's progress,
  * then follows it while it's read.
  */
-export function Uploader({ disabled, light }: { disabled?: boolean; light?: boolean }) {
+export function Uploader({ disabled, light, clientId, openLinks = true }: { disabled?: boolean; light?: boolean; clientId?: string; openLinks?: boolean }) {
   const router = useRouter();
   const [items, setItems] = useState<Item[]>([]);
   const [over, setOver] = useState(false);
@@ -70,7 +71,7 @@ export function Uploader({ disabled, light }: { disabled?: boolean; light?: bool
       const it = queue.current.shift()!;
       running.current++;
       patch(it.key, { state: "uploading" });
-      upload(it.file, (p) => patch(it.key, { progress: p })).then(({ ok, body }) => {
+      upload(it.file, (p) => patch(it.key, { progress: p }), clientId).then(({ ok, body }) => {
         running.current--;
         if (ok && body.document) patch(it.key, { state: body.document.status, id: body.document.id, progress: 1, duplicate: body.document.duplicate });
         else patch(it.key, { state: "error", message: body.error ?? "Couldn't send this file. Try again." });
@@ -78,7 +79,7 @@ export function Uploader({ disabled, light }: { disabled?: boolean; light?: bool
         next();
       });
     }
-  }, [patch, router]);
+  }, [patch, router, clientId]);
 
   const add = useCallback(
     (files: FileList | File[]) => {
@@ -103,7 +104,7 @@ export function Uploader({ disabled, light }: { disabled?: boolean; light?: bool
     let stop = false;
     const tick = async () => {
       try {
-        const res = await fetch(`/api/documents?ids=${pendingKey}`, { cache: "no-store" });
+        const res = await fetch(`/api/documents?ids=${pendingKey}${clientId ? `&clientId=${encodeURIComponent(clientId)}` : ""}`, { cache: "no-store" });
         const { documents } = (await res.json()) as { documents: { id: string; status: Item["state"]; duplicate: boolean; label: string }[] };
         if (stop) return;
         setItems((xs) =>
@@ -186,7 +187,7 @@ export function Uploader({ disabled, light }: { disabled?: boolean; light?: bool
                   <>
                     <span>{it.state === "uploading" ? `Uploading ${Math.round(it.progress * 100)}%` : it.state === "checking" && it.label === "Needs attention" ? "Added. It needs attention" : LABEL[it.state]}</span>
                     {it.duplicate && <span className="ui-dup">Looks like one you sent before</span>}
-                    {it.id && <a href={`/app/documents/${it.id}`}>Open</a>}
+                    {it.id && openLinks && <a href={`/app/documents/${it.id}`}>Open</a>}
                   </>
                 )}
               </div>

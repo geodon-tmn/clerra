@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Uploader } from "./Uploader";
 
 /** "Upload documents" in the top bar: opens the uploader over any page. */
-export function UploadButton({ disabled }: { disabled?: boolean }) {
+export function UploadButton({ disabled, clientId, forName }: { disabled?: boolean; clientId?: string; forName?: string }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
   useEffect(() => {
@@ -21,13 +21,13 @@ export function UploadButton({ disabled }: { disabled?: boolean }) {
       </button>
       <dialog ref={dialog} className="upload-dialog" onClose={() => setOpen(false)} aria-labelledby="upload-dialog-h">
         <div className="row-between">
-          <h2 id="upload-dialog-h" style={{ margin: 0 }}>Upload documents</h2>
+          <h2 id="upload-dialog-h" style={{ margin: 0 }}>{forName ? `Upload for ${forName}` : "Upload documents"}</h2>
           <button type="button" className="btn btn-quiet" onClick={() => setOpen(false)} aria-label="Close">✕</button>
         </div>
         {disabled ? (
           <p className="notice notice-warn" style={{ margin: 0 }}>Your account isn&rsquo;t active yet, so documents can&rsquo;t be sent.</p>
         ) : (
-          <div className="dialog-drop">{open && <Uploader light />}</div>
+          <div className="dialog-drop">{open && <Uploader light clientId={clientId} />}</div>
         )}
       </dialog>
     </>

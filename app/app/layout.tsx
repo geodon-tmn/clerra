@@ -80,7 +80,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             {attention > 0 && <span className="dot" />}
           </Link>
           <Link href="/app/settings" className="avatar" aria-label={`${user.name}: settings`}>{initials(user.name)}</Link>
-          {!acting && <UploadButton disabled={inactive} />}
+          {(!acting || user.role === "admin") && <UploadButton disabled={inactive} clientId={acting ? client?.id : undefined} forName={acting ? client?.name : undefined} />}
         </header>
         <main className="app-main">{children}</main>
       </div>
