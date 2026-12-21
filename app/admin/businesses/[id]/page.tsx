@@ -163,7 +163,7 @@ export default async function Business({ params, searchParams }: { params: Promi
                     </div>
                     {isAdmin && (
                       <div className="person-actions">
-                        <SetupCodeButton clientId={id} personId={p.id} name={p.name} email={p.email} hasPassword={!!p.passwordHash} />
+                        <SetupCodeButton clientId={id} personId={p.id} name={p.name} email={p.email} hasPassword={!!p.passwordHash} canEmail={!!process.env.RESEND_API_KEY?.trim() && !!process.env.EMAIL_FROM?.trim()} />
                         <form action={removeBusinessPerson.bind(null, id, p.id)}>
                           <button type="submit" className="btn btn-quiet" aria-label={`Remove ${p.name}`}>Remove</button>
                         </form>
