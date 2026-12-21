@@ -555,3 +555,9 @@ table.recent-table, table.statement { width: 100%; border-collapse: collapse; fo
 .setup-code .code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 22px; letter-spacing: 0.08em; }
 li.row-between:has(.setup-code) { flex-wrap: wrap; }
 .person-actions:has(.setup-code) { flex-basis: 100%; max-width: none; justify-content: flex-start; }
+
+/* Thin bar at the top while a page loads */
+.nav-progress { position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 100; overflow: hidden; background: rgba(15, 92, 77, 0.15); }
+.nav-progress::after { content: ""; position: absolute; inset: 0; width: 40%; background: var(--evergreen); animation: navp 0.9s ease-in-out infinite; }
+@keyframes navp { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+@media (prefers-reduced-motion: reduce) { .nav-progress::after { animation: none; width: 100%; } }

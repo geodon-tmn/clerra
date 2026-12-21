@@ -1,17 +1,19 @@
 import { cookies } from "next/headers";
+import { cache } from "react";
 import { redirect } from "next/navigation";
 import { getDb } from "@/db";
 import { ACTING_COOKIE } from "@/lib/acting";
 import { requireUser } from "@/lib/auth";
 import { isStaffRole } from "@/lib/auth/core";
 import { getClient } from "@/lib/clients";
+import { listEntries } from "@/lib/documents";
 
 /**
  * The signed-in person and the business whose app they're in (POR-01, NFR-03). For the business's
  * owner and staff that's their own business. Clerra staff get here only through Outsourced review,
  * for a business that has turned it on; `acting` is then true.
  */
-export async function appContext() {
+export const appContext = cache(async function appContext() {
   const user = await requireUser(["owner", "staff", "admin", "reviewer"]);
   const db = await getDb();
   if (isStaffRole(user.role)) {
@@ -22,7 +24,13 @@ export async function appContext() {
   }
   const client = user.clientId ? await getClient(db, user, user.clientId) : null;
   return { user, client, acting: false as const };
-}
+});
+
+/** The business's entries, loaded once per page view however many parts of the page need them. */
+export const clientEntries = cache(async () => {
+  const { user, client } = await appContext();
+  return client ? listEntries(await getDb(), user, client.id) : [];
+});
 
 export function greeting(d = new Date()) {
   // Barbados is UTC-4 all year.

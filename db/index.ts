@@ -27,7 +27,13 @@ const globalForDb = globalThis as unknown as { clerraDb?: Promise<DB>; clerraMig
 const migrationsFolder = () => path.join(process.cwd(), "db", "migrations");
 
 /** The newest database update in the code, e.g. "0005_checks_version". */
+let builtLatest: string | undefined;
 function latestMigration(): string {
+  // A published app's code doesn't change while it runs, so read the list once there.
+  if (process.env.NODE_ENV === "production" && builtLatest !== undefined) return builtLatest;
+  return (builtLatest = readLatestMigration());
+}
+function readLatestMigration(): string {
   try {
     const journal = JSON.parse(readFileSync(path.join(migrationsFolder(), "meta", "_journal.json"), "utf8")) as { entries: { tag: string }[] };
     return journal.entries.at(-1)?.tag ?? "";

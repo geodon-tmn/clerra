@@ -5,7 +5,7 @@ import { Source, StatusPill } from "@/components/app/EntriesTable";
 import { amount, billDate, needsAttention, shortDay } from "@/components/app/format";
 import { MonthPicker } from "@/components/app/MonthPicker";
 import { Uploader } from "@/components/app/Uploader";
-import { appContext, greeting } from "@/lib/app";
+import { appContext, clientEntries, greeting } from "@/lib/app";
 import { listEntries } from "@/lib/documents";
 import { resumeWaiting } from "@/lib/jobs";
 import { monthOptions, pickMonth } from "@/lib/months";
@@ -33,7 +33,7 @@ export default async function AppHome({ searchParams }: { searchParams: Promise<
   const { user, client, acting } = await appContext();
   void resumeWaiting().catch(() => {});
   const month = pickMonth((await searchParams).month);
-  const rows = client ? (await listEntries(await getDb(), user, client.id)).map(toRow) : [];
+  const rows = client ? (await clientEntries()).map(toRow) : [];
   const inMonth = rows.filter((r) => r.month === month);
   const processing = rows.filter((r) => r.status.label === "Processing").length;
   const attention = rows.filter(needsAttention);

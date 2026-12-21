@@ -2,7 +2,7 @@ import Link from "next/link";
 import { getDb } from "@/db";
 import { toRow } from "@/components/app/entries";
 import { needsAttention } from "@/components/app/format";
-import { appContext } from "@/lib/app";
+import { appContext, clientEntries } from "@/lib/app";
 import { listEntries } from "@/lib/documents";
 
 /**
@@ -11,7 +11,7 @@ import { listEntries } from "@/lib/documents";
  */
 export default async function Attention() {
   const { user, client, acting } = await appContext();
-  const rows = client ? (await listEntries(await getDb(), user, client.id)).map(toRow) : [];
+  const rows = client ? (await clientEntries()).map(toRow) : [];
   const todo = rows.filter(needsAttention);
   return (
     <>

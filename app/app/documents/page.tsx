@@ -4,7 +4,7 @@ import { EntriesTable } from "@/components/app/EntriesTable";
 import { toRow } from "@/components/app/entries";
 import { needsAttention } from "@/components/app/format";
 import { MonthPicker } from "@/components/app/MonthPicker";
-import { appContext } from "@/lib/app";
+import { appContext, clientEntries } from "@/lib/app";
 import { listEntries } from "@/lib/documents";
 import { monthOptions, pickMonth } from "@/lib/months";
 
@@ -14,7 +14,7 @@ export default async function Documents({ searchParams }: { searchParams: Promis
   const sp = await searchParams;
   const month = pickMonth(sp.month ?? "all", true);
   const q = sp.q?.trim() || undefined;
-  const all = client ? (await listEntries(await getDb(), user, client.id)).map(toRow) : [];
+  const all = client ? (await clientEntries()).map(toRow) : [];
   const shown = client && q ? (await listEntries(await getDb(), user, client.id, { q })).map(toRow) : all;
   const rows = month === "all" ? shown : shown.filter((r) => r.month === month);
   const attention = rows.filter(needsAttention).length;
