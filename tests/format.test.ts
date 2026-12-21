@@ -38,3 +38,32 @@ describe("months", () => {
     expect(pickMonth("all")).toMatch(/^\d{4}-\d{2}$/);
   });
 });
+
+import { inPeriod, periodLabel, periodQuery, pickPeriod, yearOptions } from "@/lib/months";
+describe("periods: month, year or all", () => {
+  const now = new Date("2026-12-21T16:00:00Z");
+  it("defaults to this month, or everything", () => {
+    expect(pickPeriod({}, "month", now)).toEqual({ year: 2026, month: 12 });
+    expect(pickPeriod({}, "all", now)).toEqual({ year: "all", month: "all" });
+  });
+  it("reads month and year separately, and older links", () => {
+    expect(pickPeriod({ year: "2025", month: "3" }, "month", now)).toEqual({ year: 2025, month: 3 });
+    expect(pickPeriod({ year: "2025" }, "month", now)).toEqual({ year: 2025, month: "all" });
+    expect(pickPeriod({ year: "2025", month: "all" }, "month", now)).toEqual({ year: 2025, month: "all" });
+    expect(pickPeriod({ year: "all", month: "4" }, "month", now)).toEqual({ year: "all", month: "all" });
+    expect(pickPeriod({ month: "2024-07" }, "month", now)).toEqual({ year: 2024, month: 7 });
+    expect(pickPeriod({ month: "all" }, "month", now)).toEqual({ year: "all", month: "all" });
+    expect(pickPeriod({ year: "20x5", month: "13" }, "month", now)).toEqual({ year: 2026, month: 12 });
+  });
+  it("filters, labels and links periods", () => {
+    expect(inPeriod("2025-03", { year: 2025, month: 3 })).toBe(true);
+    expect(inPeriod("2025-04", { year: 2025, month: 3 })).toBe(false);
+    expect(inPeriod("2025-11", { year: 2025, month: "all" })).toBe(true);
+    expect(inPeriod("2024-11", { year: 2025, month: "all" })).toBe(false);
+    expect(inPeriod("2019-01", { year: "all", month: "all" })).toBe(true);
+    expect(periodLabel({ year: 2025, month: 3 })).toBe("March 2025");
+    expect(periodLabel({ year: 2025, month: "all" })).toBe("2025");
+    expect(periodQuery({ year: "all", month: "all" })).toBe("year=all");
+    expect(yearOptions(["2023-05"], now)).toEqual([2026, 2025, 2023]);
+  });
+});
