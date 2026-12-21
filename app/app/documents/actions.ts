@@ -8,7 +8,7 @@ import { deleteDocuments } from "@/lib/documents";
 
 /** Delete receipts from the business's table (POR-07). The originals are kept by Clerra. */
 export async function deleteReceipts(ids: string[]): Promise<{ deleted: number; error?: string }> {
-  const user = await requireUser(["owner", "staff"]);
+  const user = await requireUser(["owner", "staff", "admin"]);
   try {
     const deleted = await deleteDocuments(await getDb(), user, Array.isArray(ids) ? ids.map(String) : []);
     revalidatePath("/app");

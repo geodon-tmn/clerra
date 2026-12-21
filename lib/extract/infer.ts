@@ -1,5 +1,6 @@
 import type { Extraction } from "./schema";
 import { SETTINGS } from "../settings";
+import { goodsTotal } from "./adjustments";
 
 export type Inference = { field: string; message: string };
 
@@ -28,7 +29,7 @@ function inferLineVat(e: Extraction, rate: number): { extraction: Extraction; in
   // the standard rate, that difference is the VAT.
   if (taxableLines.length === 0) {
     const { value: subtotal } = e.subtotal;
-    const { value: total } = e.total;
+    const total = goodsTotal(e); // other charges such as a deposit aren't part of the VAT sum
     if (e.vat.value === null && subtotal !== null && total !== null && subtotal > 0) {
       const diff = r2(total - subtotal);
       if (diff > 0 && close(diff, subtotal * rate, SETTINGS.lineTolerance)) {
@@ -43,7 +44,7 @@ function inferLineVat(e: Extraction, rate: number): { extraction: Extraction; in
   const taxable = r2(taxableLines.reduce((s, l) => s + (l.amount ?? 0), 0));
   const allAmounts = e.lines.every((l) => l.amount !== null);
   const lineSum = r2(e.lines.reduce((s, l) => s + (l.amount ?? 0), 0));
-  const total = e.total.value;
+  const total = goodsTotal(e);
 
   // Decide whether line prices include VAT. Without a total to test against, assume VAT is added on top.
   let inclusive = false;
@@ -91,7 +92,7 @@ export function inferVat(e0: Extraction, rate: number = SETTINGS.vatRate): { ext
   const { extraction: e1, inferred } = inferLineVat(e0, rate);
   let e = e1;
   const pct = `${(rate * 100).toFixed(1)}%`;
-  const total = e.total.value;
+  const total = goodsTotal(e);
 
   // 2. Subtotal printed as the VAT-inclusive price.
   if (total !== null && e.subtotal.value !== null && e.vat.value !== null && e.vat.value > 0 && close(e.subtotal.value, total, SETTINGS.amountTolerance)) {

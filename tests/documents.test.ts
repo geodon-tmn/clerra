@@ -299,7 +299,6 @@ describe("deleting receipts (POR-07, AUD-02)", () => {
     const byStaff = await acceptUpload(db, staff, { name: "s.png", bytes: Buffer.concat([png, Buffer.from([7])]) });
     await expect(deleteDocuments(db, staff, [byOwner.id])).rejects.toBeInstanceOf(Forbidden);
     await expect(deleteDocuments(db, otherOwner, [byStaff.id])).rejects.toBeInstanceOf(Forbidden);
-    await expect(deleteDocuments(db, admin, [byStaff.id])).rejects.toBeInstanceOf(Forbidden);
     expect(await deleteDocuments(db, staff, [byStaff.id])).toBe(1);
     const third = await acceptUpload(db, owner, { name: "t.png", bytes: Buffer.concat([png, Buffer.from([8])]) });
     expect(await deleteDocuments(db, owner, [byOwner.id, third.id, byStaff.id])).toBe(2); // already-deleted one is skipped
@@ -410,7 +409,7 @@ describe("fixing entries (POR-05, AUD-02)", () => {
     expect(e.docDate).toBe("2026-11-25");
     expect(e.byClerra).toBe(true);
     expect(e.editedBy).toBe(admin.id); // logged under the person who did it
-    await expect(deleteDocuments(db, admin, [d.id])).rejects.toBeInstanceOf(Forbidden); // fixing, not deleting
+    expect(await deleteDocuments(db, admin, [d.id])).toBe(1); // admins can remove a document sent by mistake
   });
 
   it("changes or confirms one field from the statement, and the checks run again", async () => {
@@ -496,6 +495,17 @@ describe("fixing entries (POR-05, AUD-02)", () => {
     expect(await status(ok.id)).toBe("Ready");
     plan = await planExport(db, owner, clientId, { period, onlyNew: true });
     expect(plan.bills[0]?.category).toBe("Supplies");
+  });
+
+  it("learns a supplier's month-first dates and reads ambiguous ones that way (EXT-08)", async () => {
+    const { listEntries } = await import("@/lib/documents");
+    const base = islandProduce();
+    const first = await acceptUpload(db, owner, { name: "1.png", bytes: Buffer.concat([png, Buffer.from([31])]) });
+    await processDocument(db, first.id, fake({ ...base, date: { value: "2026-11-28", confidence: 0.95 }, date_as_printed: "11/28/2026" }), today);
+    const next = await acceptUpload(db, owner, { name: "2.png", bytes: Buffer.concat([png, Buffer.from([32])]) });
+    await processDocument(db, next.id, fake({ ...base, bill_no: { value: "46", confidence: 0.95 }, date: { value: "2026-05-11", confidence: 0.8 }, date_as_printed: "11/05/2026" }), today);
+    const e = (await listEntries(db, owner, clientId)).find((x) => x.id === next.id)!;
+    expect(e.docDate).toBe("2026-11-05");
   });
 
   it("only the business can edit its own entries", async () => {

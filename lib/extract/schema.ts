@@ -45,6 +45,17 @@ export const Extraction = z.object({
     .object({ phone: z.string().nullable(), vat_number: z.string().nullable(), address: z.string().nullable() })
     .nullable()
     .optional(),
+  /**
+   * Charges or credits after VAT that change the amount payable but aren't goods: an empties or
+   * bottle deposit, a discount (negative), delivery, a service charge, rounding (LIN-07).
+   */
+  adjustments: z
+    .array(z.object({ description: z.string(), amount: z.number(), kind: z.enum(["deposit", "discount", "fee", "rounding", "other"]) }))
+    .optional(),
+  /** The date exactly as printed (e.g. "05/12/2026"), so its day/month order can be checked (EXT-08). */
+  date_as_printed: z.string().nullable().optional(),
+  /** Set when the date's day/month order was decided from the supplier's history (EXT-08). */
+  date_order: z.object({ order: z.enum(["DMY", "MDY"]), basis: z.string(), changed: z.boolean() }).optional(),
   /** Set when the supplier was matched or suggested from the business's suppliers (EXT-07). */
   supplier_match: z
     .object({ read: z.string().nullable(), matched: z.string(), score: z.number(), how: z.enum(["name", "history"]), reasons: z.array(z.string()) })

@@ -1,5 +1,6 @@
 import type { Extraction } from "./schema";
 import { SETTINGS } from "../settings";
+import { adjustmentTotal } from "./adjustments";
 
 export type Flag = {
   code:
@@ -56,9 +57,13 @@ export function runChecks(e: Extraction, today: Date = new Date()): Flag[] {
   const subtotal = e.subtotal.value;
   const vat = e.vat.value;
 
-  // VAL-02: subtotal + VAT = total.
-  if (total !== null && subtotal !== null && vat !== null && !close(subtotal + vat, total, s.amountTolerance)) {
-    flags.push({ code: "TOTAL_MISMATCH", message: `Subtotal ${subtotal.toFixed(2)} + VAT ${vat.toFixed(2)} ≠ total ${total.toFixed(2)}.` });
+  // Other charges after VAT (a deposit, discount, delivery, rounding) count towards the total (LIN-07).
+  const adj = adjustmentTotal(e);
+  const adjText = adj ? ` + other charges ${adj.toFixed(2)}` : "";
+
+  // VAL-02: subtotal + VAT (+ other charges) = total.
+  if (total !== null && subtotal !== null && vat !== null && !close(subtotal + vat + adj, total, s.amountTolerance)) {
+    flags.push({ code: "TOTAL_MISMATCH", message: `Subtotal ${subtotal.toFixed(2)} + VAT ${vat.toFixed(2)}${adjText} ≠ total ${total.toFixed(2)}.` });
   }
 
   // LIN-03: lines (plus VAT) add up to the total.
@@ -68,10 +73,10 @@ export function runChecks(e: Extraction, today: Date = new Date()): Flag[] {
     const lineTax = sum(e.lines.map((l) => l.tax_amount ?? 0));
     const docVat = vat ?? lineTax;
     const matches =
-      close(lineSum, total, s.lineTolerance) || // lines already include VAT
-      close(lineSum + docVat, total, s.lineTolerance); // lines are net of VAT
+      close(lineSum + adj, total, s.lineTolerance) || // lines already include VAT
+      close(lineSum + docVat + adj, total, s.lineTolerance); // lines are net of VAT
     if (!matches)
-      flags.push({ code: "LINES_MISMATCH", message: `Lines add up to ${lineSum.toFixed(2)}${docVat ? ` + VAT ${docVat.toFixed(2)}` : ""}, but the total is ${total.toFixed(2)}.` });
+      flags.push({ code: "LINES_MISMATCH", message: `Lines add up to ${lineSum.toFixed(2)}${docVat ? ` + VAT ${docVat.toFixed(2)}` : ""}${adjText}, but the total is ${total.toFixed(2)}.` });
   }
 
   // VAL-03: VAT matches the standard rate on standard-rated lines.

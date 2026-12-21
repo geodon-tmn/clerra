@@ -4,6 +4,7 @@ import { SYSTEM_PROMPT, USER_PROMPT, SHEET_PROMPT, RETRY_PROMPT, PROMPT_VERSION 
 import { isTextFile } from "./providers/types";
 import { parseExtraction } from "./parse";
 import { runChecks, type Flag } from "./checks";
+import { explainGap } from "./adjustments";
 import { inferVat, type Inference } from "./infer";
 import { costUsd } from "./providers/price";
 import type { Extraction } from "./schema";
@@ -31,7 +32,12 @@ export type RunResult = {
  * then the checks. Used for new readings and to re-check saved ones without calling the model.
  */
 export function finishExtraction(parsed: Extraction, today: Date = new Date()): { extraction: Extraction; inferred: Inference[]; flags: Flag[] } {
-  const { extraction, inferred } = inferVat(parsed);
+  const { extraction: vatDone, inferred } = inferVat(parsed);
+  // A gap between subtotal + VAT and the total that the document explains (an empties deposit,
+  // discount, delivery, rounding) becomes an "other charge" rather than a mismatch (LIN-07).
+  const gap = explainGap(vatDone);
+  const extraction = gap ? { ...vatDone, adjustments: [gap] } : vatDone;
+  if (gap) inferred.push({ field: "adjustments", message: `${gap.description} of ${gap.amount.toFixed(2)} makes up the difference between subtotal + VAT and the total.` });
   const flags: Flag[] = [
     ...inferred.map((i): Flag => ({ code: "VAT_INFERRED", field: i.field, message: i.message })),
     // A worked-out value already has its own note; don't also call it "read with low confidence".

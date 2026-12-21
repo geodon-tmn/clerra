@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { and, desc, eq, inArray, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
 import type { Database } from "@/db";
 import { clients, documents, extractions, suppliers, users, type Document, type User } from "@/db/schema";
-import { recogniseSupplier, type SupplierHistory } from "./extract/suppliers";
+import { normName, recogniseSupplier, type SupplierHistory } from "./extract/suppliers";
+import { applyDateOrder, type DateEvidence } from "./extract/date-order";
 import { audit } from "./audit";
 import { canSeeClient, isStaffRole } from "./auth/core";
 import { Forbidden, getSettings } from "./clients";
@@ -175,7 +176,7 @@ const summaryOf = (e: Extraction) => ({
 });
 
 /** Bump when the checks or the VAT working-out change: saved readings are re-checked, without calling the model. */
-export const CHECKS_VERSION = 4;
+export const CHECKS_VERSION = 5;
 /** Readings tried before a document is marked "Couldn't read". */
 export const MAX_ATTEMPTS = 3;
 const NO_MODEL = "Waiting for the AI model to be set up (ANTHROPIC_API_KEY and ANTHROPIC_MODEL in Secrets).";
@@ -254,10 +255,14 @@ export async function processDocument(db: Database, documentId: string, provider
     try {
       const ctx = await supplierContext(db, doc.clientId, doc.id);
       const recognised = recogniseSupplier(run.extraction, ctx.names, ctx.history);
-      if (recognised !== run.extraction) {
-        run.extraction = recognised;
-        // Only the supplier changed: swap its checks, keep the rest (including worked-out VAT notes).
-        run.flags = [...run.flags.filter((f) => f.field !== "supplier"), ...runChecks(recognised, today).filter((f) => f.field === "supplier")];
+      // EXT-08: read an ambiguous date (05/12) the way this supplier prints dates.
+      const supplierKey = recognised.supplier.value ? normName(recognised.supplier.value) : "";
+      const dated = supplierKey ? applyDateOrder(recognised, ctx.dates.get(supplierKey) ?? [], today) : recognised;
+      if (dated !== run.extraction) {
+        run.extraction = dated;
+        // Only the supplier and date changed: swap their checks, keep the rest (including worked-out VAT notes).
+        const mine = (f: { field?: string }) => f.field === "supplier" || f.field === "date";
+        run.flags = [...run.flags.filter((f) => !mine(f)), ...runChecks(dated, today).filter(mine)];
       }
     } catch (e) {
       console.error("[suppliers] recognition skipped:", (e as Error).message);
@@ -292,7 +297,7 @@ export async function supplierContext(db: Database, clientId: string, excludeId?
   const [list, docs, runs] = await Promise.all([
     db.select({ name: suppliers.name }).from(suppliers).where(eq(suppliers.clientId, clientId)),
     db
-      .select({ id: documents.id, supplierName: documents.supplierName, billNo: documents.billNo, entry: documents.entry })
+      .select({ id: documents.id, supplierName: documents.supplierName, billNo: documents.billNo, entry: documents.entry, docDate: documents.docDate, reviewedAt: documents.reviewedAt })
       .from(documents)
       .where(and(eq(documents.clientId, clientId), eq(documents.status, "checking"), isNull(documents.deletedAt), isNotNull(documents.supplierName)))
       .orderBy(desc(documents.createdAt))
@@ -320,7 +325,20 @@ export async function supplierContext(db: Database, clientId: string, excludeId?
         items: (now?.lines ?? []).map((l) => l.description).slice(0, 40),
       };
     });
-  return { names: list.map((s) => s.name), history };
+  // Each supplier's dates as printed and as the business accepted them, for learning day/month order.
+  const dates = new Map<string, DateEvidence[]>();
+  for (const d of docs) {
+    if (d.id === excludeId || !d.supplierName) continue;
+    const read = latest.get(d.id);
+    const entry = d.entry as Extraction | null;
+    const printed = entry?.date_as_printed ?? read?.date_as_printed ?? null;
+    if (!printed) continue;
+    const key = normName(d.supplierName);
+    const list = dates.get(key) ?? [];
+    list.push({ printed, iso: d.docDate, confirmed: !!d.reviewedAt || entry?.date.confidence === 1 });
+    dates.set(key, list);
+  }
+  return { names: list.map((s) => s.name), history, dates };
 }
 
 /**
@@ -356,9 +374,13 @@ export async function recheckDocument(db: Database, doc: Document) {
 export async function deleteDocuments(db: Database, user: User, ids: string[]): Promise<number> {
   const unique = [...new Set(ids)].filter((id) => /^[0-9a-f-]{36}$/i.test(id)).slice(0, 500);
   if (!unique.length) return 0;
-  if (!user.clientId || isStaffRole(user.role)) throw new Forbidden();
+  // The business's owner deletes any of its documents, its staff the ones they sent. A Clerra admin
+  // can delete any (e.g. a document sent by mistake); reviewers can't. Deleting hides a document
+  // and leaves it out of exports; the original is kept and an admin can restore it (AUD-02).
+  const isAdmin = user.role === "admin";
+  if (!isAdmin && (!user.clientId || isStaffRole(user.role))) throw new Forbidden();
   const rows = await db.select().from(documents).where(and(inArray(documents.id, unique), isNull(documents.deletedAt)));
-  const mine = rows.filter((d) => d.clientId === user.clientId && (user.role === "owner" || d.uploadedBy === user.id));
+  const mine = isAdmin ? rows : rows.filter((d) => d.clientId === user.clientId && (user.role === "owner" || d.uploadedBy === user.id));
   if (mine.length !== rows.length) throw new Forbidden();
   if (!mine.length) return 0;
   const now = new Date();
@@ -672,6 +694,8 @@ export type EntryLine = { description: string; quantity: number | null; amount: 
 export type Entry = Document & {
   /** Corrected or confirmed by Clerra staff (outsourced review). */
   byClerra: boolean;
+  /** Other charges after VAT, such as an empties deposit (LIN-07). */
+  adjustments: { description: string; amount: number; kind: string }[];
   lines: EntryLine[];
   noDate: boolean;
 };
@@ -756,6 +780,7 @@ export async function listEntries(db: Database, user: User, clientId: string, op
     ...d,
     byClerra: (!!d.editedBy && byClerra.has(d.editedBy)) || (!!d.reviewedBy && byClerra.has(d.reviewedBy)),
     noDate: confirmedNoDate(d.entry as Extraction | null),
+    adjustments: (((d.entry as Extraction | null) ?? latest.get(d.id))?.adjustments ?? []).map((a) => ({ description: a.description, amount: a.amount, kind: a.kind })),
     lines: (((d.entry as Extraction | null) ?? latest.get(d.id))?.lines ?? []).map((l) => ({ description: l.description, quantity: l.quantity, amount: l.amount, taxCode: l.tax_code, taxAmount: l.tax_amount, confidence: l.confidence })),
   }));
 }

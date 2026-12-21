@@ -5,6 +5,7 @@ import { amount, toRow } from "@/components/app/entries";
 import { EntryEditor } from "@/components/app/EntryEditor";
 import { listImported } from "@/lib/clients";
 import { DeleteReceiptButton } from "@/components/app/DeleteReceiptButton";
+import { BackLink } from "@/components/app/BackLink";
 import { appContext, clientEntries } from "@/lib/app";
 import { currentExtraction } from "@/lib/documents";
 
@@ -19,6 +20,7 @@ export default async function Receipt({ params }: { params: Promise<{ id: string
   const lists = await listImported(db, user, client.id);
   const r = toRow(entry);
   const reading = await currentExtraction(db, entry).catch(() => null);
+  const dateOrder = reading?.date_order && reading.date.value === r.dateIso ? reading.date_order : null;
   const match = reading?.supplier_match && reading.supplier.value === r.supplier ? reading.supplier_match : null;
   const isPdf = entry.mimeType === "application/pdf";
   const sent = entry.createdAt.toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "America/Barbados" });
@@ -26,7 +28,7 @@ export default async function Receipt({ params }: { params: Promise<{ id: string
 
   return (
     <>
-      <Link href="/app/documents" className="small">← Documents</Link>
+      <BackLink />
       <header className="app-head row-between">
         <h1 className="display" style={{ wordBreak: "break-word" }}>{r.supplier ?? r.fileName}</h1>
         <span className={`badge badge-${r.status.tone}`}>{r.status.label}</span>
@@ -34,6 +36,11 @@ export default async function Receipt({ params }: { params: Promise<{ id: string
       {r.status.reasons.length > 0 && (
         <div className="notice notice-error" role="status">
           <ul className="reasons">{r.status.reasons.map((t) => <li key={t}>{t}</li>)}</ul>
+          {r.notReceipt && (!acting || user.role === "admin") && (
+            <div style={{ marginTop: 8 }}>
+              <DeleteReceiptButton id={r.id} label={r.fileName} notReceipt />
+            </div>
+          )}
           {r.duplicateOf && <Link href={`/app/documents/${r.duplicateOf}`}>See the earlier receipt</Link>}
         </div>
       )}
@@ -61,12 +68,25 @@ export default async function Receipt({ params }: { params: Promise<{ id: string
                       )}
                     </dd>
                   </div>
-                  <div className={r.flagFields.includes("date") ? "fact-flagged" : undefined}><dt>Date</dt><dd>{r.date ?? (r.noDate ? "No date on the receipt" : "Missing")}</dd></div>
+                  <div className={r.flagFields.includes("date") ? "fact-flagged" : undefined}>
+                    <dt>Date</dt>
+                    <dd>
+                      {r.date ?? (r.noDate ? "No date on the receipt" : "Missing")}
+                      {dateOrder && reading?.date_as_printed && (
+                        <span className="muted small match-note">
+                          Printed as {reading.date_as_printed}, read {dateOrder.order === "MDY" ? "month first" : "day first"}: {dateOrder.basis}.
+                        </span>
+                      )}
+                    </dd>
+                  </div>
                   <div className={r.flagFields.includes("billNo") ? "fact-flagged" : undefined}><dt>Bill number</dt><dd>{r.billNo ?? "–"}</dd></div>
                   <div><dt>Category</dt><dd>{r.category ?? "–"}</dd></div>
                   <div><dt>Paid or unpaid</dt><dd>{r.paid ?? "–"}</dd></div>
                   <div className={r.flagFields.includes("subtotal") ? "fact-flagged" : undefined}><dt>Subtotal</dt><dd className="num">{r.subtotal !== null ? cur + amount(r.subtotal) : "–"}</dd></div>
                   <div className={r.flagFields.includes("vat") ? "fact-flagged" : undefined}><dt>VAT</dt><dd className="num">{r.vat !== null ? cur + amount(r.vat) : "–"}</dd></div>
+                  {entry.adjustments.map((a, i) => (
+                    <div key={i}><dt>{a.description}</dt><dd className="num">{cur + amount(a.amount)}</dd></div>
+                  ))}
                   <div className={`facts-total${r.flagFields.includes("total") ? " fact-flagged" : ""}`}><dt>Total</dt><dd className="num">{r.total !== null ? cur + amount(r.total) : "–"}</dd></div>
                 </dl>
                 {r.lines.length > 0 && (
@@ -113,7 +133,7 @@ export default async function Receipt({ params }: { params: Promise<{ id: string
         </section>
       </div>
       <div className="row-end">
-        {!acting && <DeleteReceiptButton id={r.id} label={r.supplier ? `the ${r.supplier} receipt` : r.fileName} />}
+        {(!acting || user.role === "admin") && <DeleteReceiptButton id={r.id} label={r.supplier ? `the ${r.supplier} receipt` : r.fileName} />}
       </div>
     </>
   );

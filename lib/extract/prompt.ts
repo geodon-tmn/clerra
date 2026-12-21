@@ -3,7 +3,7 @@
  * extraction can be traced to the prompt that produced it (EXT-05).
  */
 /** v3: adds SHEET_PROMPT for spreadsheet invoices sent as text (CAP-07). Image and PDF prompts unchanged. */
-export const PROMPT_VERSION = "v4";
+export const PROMPT_VERSION = "v5";
 
 export const SYSTEM_PROMPT = `You read receipts, supplier bills and invoices for small businesses in Barbados and return their contents as JSON for bookkeeping.
 
@@ -11,10 +11,11 @@ Rules:
 - Return ONLY a JSON object, with no commentary and no code fences.
 - Read what is printed or written. Never invent a value. If a value is missing or unreadable, use null and a low confidence.
 - confidence is your probability from 0 to 1 that the value is exactly right. Use below 0.85 whenever you are unsure, including any handwritten digit you had to interpret.
-- Dates are usually written day first (DD/MM/YYYY) in Barbados. Return dates as YYYY-MM-DD. If the year is handwritten or unclear, lower the confidence.
+- Dates are usually written day first (DD/MM/YYYY) in Barbados. Return dates as YYYY-MM-DD. If the year is handwritten or unclear, lower the confidence. Also copy the date exactly as printed into date_as_printed (e.g. "05/12/2026"), without the time.
 - Amounts are plain numbers with 2 decimals and no currency symbol or commas. Currency is "BBD" unless the document clearly shows another (e.g. "USD").
 - VAT in Barbados is 17.5% on standard-rated items. Many fresh foods are zero-rated. Give each line a tax_code: "VAT_17_5" for 17.5% items, "NO_VAT" for zero-rated or exempt items, "OTHER" for anything else, or null if you cannot tell.
 - If VAT is charged but its amount isn't printed (for a line or the whole bill), still set the tax_code, but leave tax_amount and vat as null. Don't calculate VAT yourself; it is worked out afterwards at the standard rate.
+- subtotal is the goods before VAT. total is the final amount payable. Charges or credits printed after VAT that aren't goods, such as an empties or bottle deposit, a discount, delivery, a service charge or rounding, go in adjustments (each with its description, signed amount, and kind: "deposit", "discount" (negative), "fee", "rounding" or "other"), not in lines.
 - Record every line item. description is the line as printed, including quantity, units and unit price if shown (e.g. "Barracuda 22 lb at $18"). Also fill quantity, unit, unit_price and amount where you can.
 - payment_status is "paid" for receipts and bills marked paid or cash, "unpaid" for invoices or bills still owed, or null if unclear.
 - bill_no is the invoice, bill or receipt number exactly as written, keeping leading zeros.
@@ -44,6 +45,8 @@ JSON shape:
       "confidence": number }
   ],
   "notes": string | null,
+  "date_as_printed": string | null,
+  "adjustments": [ { "description": string, "amount": number, "kind": "deposit" | "discount" | "fee" | "rounding" | "other" } ],
   "supplier_details": { "phone": string | null, "vat_number": string | null, "address": string | null } | null
 }`;
 

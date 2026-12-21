@@ -595,3 +595,7 @@ li.row-between:has(.setup-code) { flex-wrap: wrap; }
 .export-form .btn-primary { align-self: flex-start; display: inline-flex; gap: 8px; align-items: center; }
 .steps { list-style: decimal; margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 8px; }
 .card-pad { padding: 16px; }
+/* Review and delete side by side in the Needs attention list */
+.attn-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end; grid-column: 2; }
+.attn-actions .confirm-box { flex-basis: 100%; }
+@media (min-width: 600px) { .attn-actions { grid-column: auto; } }
