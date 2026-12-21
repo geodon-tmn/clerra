@@ -582,3 +582,9 @@ li.row-between:has(.setup-code) { flex-wrap: wrap; }
 .status-cell { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .cell-confirm { min-height: 32px; padding: 0 10px; font-size: 13px; }
 .match-note { display: block; font-weight: 400; margin-top: 2px; }
+
+/* Month, year and All */
+.period { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.period .month-picker select:disabled { color: var(--muted); cursor: default; }
+.period-all { min-height: 44px; }
+.period-all.on { background: var(--evergreen); border-color: var(--evergreen); color: #fff; }

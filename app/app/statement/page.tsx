@@ -3,32 +3,32 @@ import { getDb } from "@/db";
 import { Cell, ConfirmBill } from "@/components/app/Cell";
 import { toRow } from "@/components/app/entries";
 import { amount, billDate, needsAttention, shortDay, vatCodeLabel, type EntryRow } from "@/components/app/format";
-import { MonthPicker } from "@/components/app/MonthPicker";
+import { PeriodPicker } from "@/components/app/PeriodPicker";
 import { appContext, clientEntries } from "@/lib/app";
 import { listImported } from "@/lib/clients";
-import { monthOptions, pickMonth } from "@/lib/months";
+import { inPeriod, periodLabel, periodQuery, pickPeriod, yearOptions } from "@/lib/months";
 
 const matches = (r: EntryRow, q: string) =>
   [r.supplier, r.billNo, r.category, r.fileName, r.total?.toFixed(2), ...r.lines.map((l) => l.description)].some((v) => v && v.toLowerCase().includes(q));
 
 /**
- * Purchase statement for a month (POR-04): every bill, or every line item, with account, VAT and
+ * Purchase statement for a month, a year, or everything (POR-04): every bill, or every line item, with account, VAT and
  * totals, laid out like the bookkeeper's import sheet. What needs attention is in red. Bills
  * still being read are listed too.
  */
-export default async function Statement({ searchParams }: { searchParams: Promise<{ month?: string; view?: string; q?: string }> }) {
+export default async function Statement({ searchParams }: { searchParams: Promise<{ month?: string; year?: string; view?: string; q?: string }> }) {
   const { user, client } = await appContext();
   const sp = await searchParams;
-  const month = pickMonth(sp.month);
+  const period = pickPeriod(sp);
   const view = sp.view === "bills" ? "bills" : "lines";
   const q = sp.q?.trim().toLowerCase() ?? "";
   const all = client ? (await clientEntries()).map(toRow) : [];
-  const bills = all.filter((r) => r.month === month && (!q || matches(r, q)));
+  const bills = all.filter((r) => inPeriod(r.month, period) && (!q || matches(r, q)));
   const lineCount = bills.reduce((n, r) => n + Math.max(1, r.lines.length), 0);
   const bbd = bills.filter((r) => r.currency === "BBD");
   const sum = (k: "subtotal" | "vat" | "total") => bbd.reduce((t, r) => t + (r[k] ?? 0), 0);
   const attention = bills.filter(needsAttention).length;
-  const link = (v: string) => `/app/statement?month=${month}&view=${v}${q ? `&q=${encodeURIComponent(q)}` : ""}`;
+  const link = (v: string) => `/app/statement?${periodQuery(period)}&view=${v}${q ? `&q=${encodeURIComponent(q)}` : ""}`;
   const f = (r: EntryRow, k: string) => r.flagFields.includes(k);
   const accounts = client ? (await listImported(await getDb(), user, client.id)).accounts.map((a) => a.fullName) : [];
   const busy = (r: EntryRow) => r.status.label === "Processing";
@@ -54,7 +54,7 @@ export default async function Statement({ searchParams }: { searchParams: Promis
       <header className="page-head">
         <div className="title-row">
           <h1 className="page-title">Purchase statement</h1>
-          <MonthPicker months={monthOptions(all.map((r) => r.month))} value={month} />
+          <PeriodPicker years={yearOptions(all.map((r) => r.month))} year={period.year} month={period.month} />
         </div>
         <Link href="/app/exports" className="btn btn-primary">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M12 15V4M7 9l5-5 5 5M4 20h16" /></svg>
@@ -76,20 +76,21 @@ export default async function Statement({ searchParams }: { searchParams: Promis
 
       <section className="card card-flush" aria-label="Purchase statement">
         <form className="table-tools" role="search">
-          <input type="hidden" name="month" value={month} />
+          <input type="hidden" name="year" value={String(period.year)} />
+          {period.year !== "all" && <input type="hidden" name="month" value={String(period.month)} />}
           <input type="hidden" name="view" value={view} />
           <label className="search-box">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
             <span className="sr-only">Search</span>
             <input name="q" type="search" placeholder="Search supplier, bill or item" defaultValue={sp.q ?? ""} />
           </label>
-          {q && <Link href={`/app/statement?month=${month}&view=${view}`} className="btn btn-quiet">Clear</Link>}
+          {q && <Link href={`/app/statement?${periodQuery(period)}&view=${view}`} className="btn btn-quiet">Clear</Link>}
         </form>
 
         {bills.some((r) => r.canEdit) && <p className="muted small table-hint">Click a value to change it. Press ✓ beside a value in red if it&rsquo;s right as it is.</p>}
         <datalist id="account-list">{accounts.map((a) => <option key={a} value={a} />)}</datalist>
         {bills.length === 0 ? (
-          <p className="empty" style={{ margin: 0 }}>{q ? "Nothing matches." : "No bills for this month yet."}</p>
+          <p className="empty" style={{ margin: 0 }}>{q ? "Nothing matches." : `No bills for ${periodLabel(period)} yet.`}</p>
         ) : (
           <div className="table-scroll">
             {view === "lines" ? (

@@ -3,20 +3,20 @@ import { getDb } from "@/db";
 import { EntriesTable } from "@/components/app/EntriesTable";
 import { toRow } from "@/components/app/entries";
 import { needsAttention } from "@/components/app/format";
-import { MonthPicker } from "@/components/app/MonthPicker";
+import { PeriodPicker } from "@/components/app/PeriodPicker";
 import { appContext, clientEntries } from "@/lib/app";
 import { listEntries } from "@/lib/documents";
-import { monthOptions, pickMonth } from "@/lib/months";
+import { inPeriod, periodQuery, pickPeriod, yearOptions } from "@/lib/months";
 
 /** Every document the business has sent, with what was read and the receipt attached (POR-04, POR-07). */
-export default async function Documents({ searchParams }: { searchParams: Promise<{ month?: string; q?: string; deleted?: string }> }) {
+export default async function Documents({ searchParams }: { searchParams: Promise<{ month?: string; year?: string; q?: string; deleted?: string }> }) {
   const { user, client, acting } = await appContext();
   const sp = await searchParams;
-  const month = pickMonth(sp.month ?? "all", true);
+  const period = pickPeriod(sp, "all");
   const q = sp.q?.trim() || undefined;
   const all = client ? (await clientEntries()).map(toRow) : [];
   const shown = client && q ? (await listEntries(await getDb(), user, client.id, { q })).map(toRow) : all;
-  const rows = month === "all" ? shown : shown.filter((r) => r.month === month);
+  const rows = shown.filter((r) => inPeriod(r.month, period));
   const attention = rows.filter(needsAttention).length;
 
   return (
@@ -26,7 +26,7 @@ export default async function Documents({ searchParams }: { searchParams: Promis
           <h1 className="page-title">Documents</h1>
           <p className="page-sub">Everything you&rsquo;ve sent, with what we read from each. What needs your attention is in red.</p>
         </div>
-        <MonthPicker months={monthOptions(all.map((r) => r.month))} value={month} allowAll />
+        <PeriodPicker years={yearOptions(all.map((r) => r.month))} year={period.year} month={period.month} />
       </header>
       {sp.deleted && <div className="notice notice-ok" role="status">Document deleted.</div>}
       {attention > 0 && (
@@ -36,13 +36,14 @@ export default async function Documents({ searchParams }: { searchParams: Promis
       )}
       <section className="card card-flush" aria-label="Documents">
         <form className="table-tools" role="search">
-          {month !== "all" && <input type="hidden" name="month" value={month} />}
+          <input type="hidden" name="year" value={String(period.year)} />
+          {period.year !== "all" && <input type="hidden" name="month" value={String(period.month)} />}
           <label className="search-box">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
             <span className="sr-only">Search</span>
             <input name="q" type="search" placeholder="Search supplier, bill number or amount" defaultValue={q ?? ""} />
           </label>
-          {q && <Link href={month === "all" ? "/app/documents" : `/app/documents?month=${month}`} className="btn btn-quiet">Clear</Link>}
+          {q && <Link href={`/app/documents?${periodQuery(period)}`} className="btn btn-quiet">Clear</Link>}
           {rows.length > 0 && !acting && <span className="muted small tools-hint">Tick documents to delete several at once.</span>}
         </form>
         {all.length === 0 ? (
