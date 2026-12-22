@@ -94,6 +94,14 @@ export async function listDocuments(db: Database, user: User, clientId: string, 
   return db.select().from(documents).where(where).orderBy(desc(documents.createdAt)).limit(limit);
 }
 
+/** Just these documents, for following ones being read (NFR-01): no need to load the whole list. */
+export async function documentsByIds(db: Database, user: User, clientId: string, ids: string[]): Promise<Document[]> {
+  if (!canSeeClient(user, clientId)) throw new Forbidden();
+  const wanted = [...new Set(ids.filter((id) => /^[0-9a-f-]{36}$/i.test(id)))].slice(0, 100);
+  if (!wanted.length) return [];
+  return db.select().from(documents).where(and(eq(documents.clientId, clientId), inArray(documents.id, wanted)));
+}
+
 export async function countDocuments(db: Database, user: User, clientId: string): Promise<number> {
   if (!canSeeClient(user, clientId)) throw new Forbidden();
   const [r] = await db.select({ n: sql<number>`count(*)::int` }).from(documents).where(eq(documents.clientId, clientId));

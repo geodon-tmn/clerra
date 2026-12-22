@@ -43,9 +43,8 @@ export async function prepareFile(name: string, bytes: Buffer): Promise<Prepared
 
   let input = bytes;
   if (mime === "image/heic" || mime === "image/heif") {
-    const { default: convert } = await import("heic-convert");
-    const jpeg = await convert({ buffer: bytes, format: "JPEG", quality: 0.92 });
-    input = Buffer.from(jpeg as ArrayBuffer);
+    const { heicToJpeg } = await import("../heic");
+    input = await heicToJpeg(bytes, 0.92); // in a worker thread, so the app doesn't freeze
   }
 
   const out = await sharp(input)
