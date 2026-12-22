@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { NavProgress } from "@/components/app/NavProgress";
+import { ProcessingWatcher } from "@/components/app/ProcessingWatcher";
 import Link from "next/link";
 import { getDb } from "@/db";
 import { Logo } from "@/components/Logo";
@@ -27,6 +28,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const { user, client, acting } = await appContext();
   const entries = client ? (await clientEntries()) : [];
   const attention = entries.filter((e) => ["Needs attention", "Couldn't read"].includes(entryStatus(e).label)).length;
+  // Documents sent in the last couple of hours that are still being read, to update by themselves.
+  const since = Date.now() - 2 * 3600_000;
+  const reading = entries.filter((e) => (e.status === "received" || e.status === "reading") && e.createdAt.getTime() > since).map((e) => e.id).slice(0, 50);
   const monthStart = new Date();
   monthStart.setUTCDate(1);
   monthStart.setUTCHours(4, 0, 0, 0); // midnight in Barbados
@@ -38,6 +42,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <div className="shell">
       <Suspense fallback={null}><NavProgress /></Suspense>
+      <ProcessingWatcher ids={reading} clientId={acting ? client?.id : undefined} />
       <aside className="side" aria-label="Clerra">
         <Link href="/app" className="side-logo" aria-label="Clerra home"><Logo /></Link>
         <SideNav attention={attention} />

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/db";
 import { currentUser } from "@/lib/auth";
 import { Forbidden } from "@/lib/clients";
-import { acceptUpload, entryStatus, listDocuments, MAX_UPLOAD_BYTES, UploadError } from "@/lib/documents";
+import { acceptUpload, entryStatus, listDocuments, MAX_UPLOAD_BYTES, UploadError, documentsByIds } from "@/lib/documents";
 import { enqueue, resumeWaiting } from "@/lib/jobs";
 
 export const runtime = "nodejs";
@@ -61,9 +61,9 @@ export async function GET(req: Request) {
   const db = await getDb();
   let rows;
   try {
-    rows = await listDocuments(db, user, clientId, ids ? 200 : 20);
+    rows = ids ? await documentsByIds(db, user, clientId, ids) : await listDocuments(db, user, clientId, 20);
   } catch {
     return NextResponse.json({ error: "Not allowed." }, { status: 403 });
   }
-  return NextResponse.json({ documents: (ids ? rows.filter((r) => ids.includes(r.id)) : rows).map(brief) });
+  return NextResponse.json({ documents: rows.map(brief) });
 }

@@ -23,12 +23,42 @@ const size = (n: number) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 102
 const LABEL: Record<Item["state"], string> = {
   waiting: "Waiting",
   uploading: "Uploading",
-  received: "Received",
-  reading: "Reading",
-  checking: "Added to your receipts",
+  received: "Sent. Reading it now",
+  reading: "Sent. Reading it now",
+  checking: "Added to your documents",
   failed: "Added. We couldn't read it, so we'll fill it in",
   error: "Not sent",
 };
+
+/**
+ * Phone photos are often 3–8 MB. Shrinking them in the browser first (to at most 2400 pixels on the
+ * long side, more than the 2000 used for reading) makes uploads several times faster on mobile data
+ * and spares the server (NFR-01). PDFs, spreadsheets, HEIC and small images are sent as they are.
+ */
+const LONG_SIDE = 2400;
+async function shrink(file: File): Promise<File> {
+  const big = (file.type === "image/jpeg" || file.type === "image/webp") ? file.size > 1.5 * 1024 * 1024 : file.type === "image/png" && file.size > 3 * 1024 * 1024;
+  if (!big || typeof createImageBitmap !== "function") return file;
+  try {
+    const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
+    const scale = Math.min(1, LONG_SIDE / Math.max(bmp.width, bmp.height));
+    const w = Math.round(bmp.width * scale), h = Math.round(bmp.height * scale);
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return file;
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(bmp, 0, 0, w, h);
+    bmp.close?.();
+    const blob: Blob | null = await new Promise((r) => canvas.toBlob(r, "image/jpeg", 0.88));
+    if (!blob || blob.size >= file.size) return file;
+    return new File([blob], file.name.replace(/\.(png|webp|jpe?g)$/i, "") + ".jpg", { type: "image/jpeg", lastModified: file.lastModified });
+  } catch {
+    return file;
+  }
+}
 
 function upload(file: File, onProgress: (p: number) => void, clientId?: string): Promise<{ ok: boolean; body: { document?: { id: string; status: Item["state"]; duplicate: boolean }; error?: string } }> {
   return new Promise((resolve) => {
@@ -55,7 +85,13 @@ function upload(file: File, onProgress: (p: number) => void, clientId?: string):
  * file picker on a phone, several files at once, up to 20 MB each. Shows each file's progress,
  * then follows it while it's read.
  */
-export function Uploader({ disabled, light, clientId, openLinks = true }: { disabled?: boolean; light?: boolean; clientId?: string; openLinks?: boolean }) {
+export function Uploader({
+  disabled, light, clientId, openLinks = true, onFinished,
+}: {
+  disabled?: boolean; light?: boolean; clientId?: string; openLinks?: boolean;
+  /** Called once every file in a batch has been sent (or failed): how many were sent and how many weren't. */
+  onFinished?: (sent: number, failed: number) => void;
+}) {
   const router = useRouter();
   const [items, setItems] = useState<Item[]>([]);
   const [over, setOver] = useState(false);
@@ -63,6 +99,9 @@ export function Uploader({ disabled, light, clientId, openLinks = true }: { disa
   const camera = useRef<HTMLInputElement>(null);
   const running = useRef(0);
   const queue = useRef<Item[]>([]);
+  const shown = useRef(new Map<string, number>());
+  const batch = useRef({ sent: 0, failed: 0 });
+  const [note, setNote] = useState<string | null>(null);
 
   const patch = useCallback((key: string, p: Partial<Item>) => setItems((xs) => xs.map((x) => (x.key === key ? { ...x, ...p } : x))), []);
 
@@ -71,13 +110,27 @@ export function Uploader({ disabled, light, clientId, openLinks = true }: { disa
       const it = queue.current.shift()!;
       running.current++;
       patch(it.key, { state: "uploading" });
-      upload(it.file, (p) => patch(it.key, { progress: p }), clientId).then(({ ok, body }) => {
-        running.current--;
-        if (ok && body.document) patch(it.key, { state: body.document.status, id: body.document.id, progress: 1, duplicate: body.document.duplicate });
-        else patch(it.key, { state: "error", message: body.error ?? "Couldn't send this file. Try again." });
-        if (running.current === 0 && queue.current.length === 0) router.refresh();
-        next();
-      });
+      // Redraw progress only in 5% steps: redrawing on every network event made the page lag.
+      const onProgress = (p: number) => {
+        const step = Math.floor(p * 20);
+        if (shown.current.get(it.key) === step) return;
+        shown.current.set(it.key, step);
+        patch(it.key, { progress: step / 20 });
+      };
+      shrink(it.file)
+        .then((file) => upload(file, onProgress, clientId))
+        .then(({ ok, body }) => {
+          running.current--;
+          if (ok && body.document) {
+            batch.current.sent++;
+            patch(it.key, { state: body.document.status, id: body.document.id, progress: 1, duplicate: body.document.duplicate });
+          } else {
+            batch.current.failed++;
+            patch(it.key, { state: "error", message: body.error ?? "Couldn't send this file. Try again." });
+          }
+          if (running.current === 0 && queue.current.length === 0) finishRef.current();
+          next();
+        });
     }
   }, [patch, router, clientId]);
 
@@ -96,32 +149,23 @@ export function Uploader({ disabled, light, clientId, openLinks = true }: { disa
     [next],
   );
 
-  // Follow files while they're read.
-  const pending = items.filter((i) => i.id && (i.state === "received" || i.state === "reading")).map((i) => i.id!);
-  const pendingKey = pending.join(",");
+  // Once every file in the batch is sent: refresh the page once (new documents appear as
+  // Processing and update by themselves as they're read), then clear the sent ones away.
+  const finish = () => {
+    const { sent, failed } = batch.current;
+    batch.current = { sent: 0, failed: 0 };
+    router.refresh();
+    if (onFinished) onFinished(sent, failed);
+    if (sent) setNote(`${sent} ${sent === 1 ? "document" : "documents"} sent. ${sent === 1 ? "It shows" : "They show"} as Processing until read.`);
+    setTimeout(() => setItems((xs) => xs.filter((x) => x.state === "error" || x.state === "waiting" || x.state === "uploading")), onFinished ? 0 : 2500);
+  };
+  const finishRef = useRef(finish);
+  finishRef.current = finish;
   useEffect(() => {
-    if (!pendingKey) return;
-    let stop = false;
-    const tick = async () => {
-      try {
-        const res = await fetch(`/api/documents?ids=${pendingKey}${clientId ? `&clientId=${encodeURIComponent(clientId)}` : ""}`, { cache: "no-store" });
-        const { documents } = (await res.json()) as { documents: { id: string; status: Item["state"]; duplicate: boolean; label: string }[] };
-        if (stop) return;
-        setItems((xs) =>
-          xs.map((x) => {
-            const d = documents.find((d) => d.id === x.id);
-            return d && d.status !== x.state ? { ...x, state: d.status, duplicate: d.duplicate, label: d.label } : x;
-          }),
-        );
-        if (documents.some((d) => d.status !== "received" && d.status !== "reading")) router.refresh();
-      } catch {}
-    };
-    const t = setInterval(tick, 3000);
-    return () => {
-      stop = true;
-      clearInterval(t);
-    };
-  }, [pendingKey, router]);
+    if (!note) return;
+    const t = setTimeout(() => setNote(null), 6000);
+    return () => clearTimeout(t);
+  }, [note]);
 
   const retry = (key: string) => {
     const it = items.find((i) => i.key === key);
@@ -164,6 +208,7 @@ export function Uploader({ disabled, light, clientId, openLinks = true }: { disa
         <input ref={camera} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { if (e.target.files?.length) add(e.target.files); e.target.value = ""; }} />
       </div>
 
+      {note && !onFinished && <p className="notice notice-ok upload-note" role="status">{note}</p>}
       {items.length > 0 && (
         <ul className="upload-list" aria-live="polite">
           {items.map((it) => (
