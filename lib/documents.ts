@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { and, desc, eq, inArray, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
 import type { Database } from "@/db";
-import { clients, documents, extractions, suppliers, users, type Document, type User } from "@/db/schema";
+import { accounts, clients, documents, extractions, suppliers, users, type Document, type User } from "@/db/schema";
 import { normName, recogniseSupplier, type SupplierHistory } from "./extract/suppliers";
 import { applyDateOrder, type DateEvidence } from "./extract/date-order";
+import { applyAccounts, chartName, learnedAccount, plainLine } from "./extract/accounts";
 import { audit } from "./audit";
 import { canSeeClient, isStaffRole } from "./auth/core";
 import { Forbidden, getSettings } from "./clients";
@@ -12,7 +13,7 @@ import type { Provider } from "./extract/providers";
 import { parseExtraction } from "./extract/parse";
 import { finishExtraction, runExtraction } from "./extract/run";
 import type { Extraction, Line } from "./extract/schema";
-import { runChecks } from "./extract/checks";
+import { runChecks, type Flag } from "./extract/checks";
 import { z } from "zod";
 import { fileStore, sha256 } from "./files";
 
@@ -184,7 +185,7 @@ const summaryOf = (e: Extraction) => ({
 });
 
 /** Bump when the checks or the VAT working-out change: saved readings are re-checked, without calling the model. */
-export const CHECKS_VERSION = 5;
+export const CHECKS_VERSION = 6;
 /** Readings tried before a document is marked "Couldn't read". */
 export const MAX_ATTEMPTS = 3;
 const NO_MODEL = "Waiting for the AI model to be set up (ANTHROPIC_API_KEY and ANTHROPIC_MODEL in Secrets).";
@@ -256,25 +257,14 @@ export async function processDocument(db: Database, documentId: string, provider
     return fail(`Couldn't open the file: ${(e as Error).message}`);
   }
 
-  const run = await runExtraction(provider, prepared, today);
-  // EXT-07: match the supplier against the business's list and earlier documents. The model's own
-  // reply stays in `raw`; the name as read is kept in supplier_match.
+  const chart = await chartOf(db, doc.clientId);
+  const run = await runExtraction(provider, prepared, today, { accounts: chart });
+  // After reading: supplier, date order and accounts from the business's own data (EXT-07, EXT-08,
+  // EXP-05). The model's own reply stays in `raw`.
   if (run.extraction) {
-    try {
-      const ctx = await supplierContext(db, doc.clientId, doc.id);
-      const recognised = recogniseSupplier(run.extraction, ctx.names, ctx.history);
-      // EXT-08: read an ambiguous date (05/12) the way this supplier prints dates.
-      const supplierKey = recognised.supplier.value ? normName(recognised.supplier.value) : "";
-      const dated = supplierKey ? applyDateOrder(recognised, ctx.dates.get(supplierKey) ?? [], today) : recognised;
-      if (dated !== run.extraction) {
-        run.extraction = dated;
-        // Only the supplier and date changed: swap their checks, keep the rest (including worked-out VAT notes).
-        const mine = (f: { field?: string }) => f.field === "supplier" || f.field === "date";
-        run.flags = [...run.flags.filter((f) => !mine(f)), ...runChecks(dated, today).filter(mine)];
-      }
-    } catch (e) {
-      console.error("[suppliers] recognition skipped:", (e as Error).message);
-    }
+    const done = await enrichReading(db, doc, run.extraction, run.flags, today);
+    run.extraction = done.extraction;
+    run.flags = done.flags;
   }
   await db.insert(extractions).values({
     documentId: doc.id,
@@ -301,11 +291,39 @@ export async function processDocument(db: Database, documentId: string, provider
  * books, and their last few hundred documents (with the names they corrected, phone and VAT
  * numbers, bill numbers and items).
  */
+/**
+ * The steps after a document is read, also used when it's re-checked so they're never lost:
+ * recognise the supplier (EXT-07), read an ambiguous date the supplier's way (EXT-08), and put
+ * the business's own account names on the bill and its lines (EXP-05). Only the checks about the
+ * fields these change are redone; the rest (including worked-out VAT notes) are kept.
+ */
+/** The business's chart of accounts, names exactly as in their books (SUP-04). */
+export async function chartOf(db: Database, clientId: string) {
+  return (await db.select({ fullName: accounts.fullName }).from(accounts).where(eq(accounts.clientId, clientId))).map((a) => a.fullName);
+}
+
+export async function enrichReading(db: Database, doc: Pick<Document, "id" | "clientId">, reading: Extraction, flags: Flag[], today: Date) {
+  try {
+    const ctx = await supplierContext(db, doc.clientId, doc.id);
+    const recognised = recogniseSupplier(reading, ctx.names, ctx.history);
+    const key = recognised.supplier.value ? normName(recognised.supplier.value) : "";
+    const dated = key ? applyDateOrder(recognised, ctx.dates.get(key) ?? [], today) : recognised;
+    const accounted = applyAccounts(dated, ctx.chart, key ? learnedAccount(ctx.accountsBySupplier.get(key) ?? []) : null);
+    if (accounted === reading) return { extraction: reading, flags };
+    const mine = (f: { field?: string; code: string }) => f.field === "supplier" || f.field === "date" || f.code === "ACCOUNT_NOT_IN_CHART";
+    return { extraction: accounted, flags: [...flags.filter((f) => !mine(f)), ...runChecks(accounted, today).filter(mine)] };
+  } catch (e) {
+    console.error("[reading] supplier, date and account steps skipped:", (e as Error).message);
+    return { extraction: reading, flags };
+  }
+}
+
 export async function supplierContext(db: Database, clientId: string, excludeId?: string) {
-  const [list, docs, runs] = await Promise.all([
+  const [list, chartRows, docs, runs] = await Promise.all([
     db.select({ name: suppliers.name }).from(suppliers).where(eq(suppliers.clientId, clientId)),
+    db.select({ fullName: accounts.fullName }).from(accounts).where(eq(accounts.clientId, clientId)),
     db
-      .select({ id: documents.id, supplierName: documents.supplierName, billNo: documents.billNo, entry: documents.entry, docDate: documents.docDate, reviewedAt: documents.reviewedAt })
+      .select({ id: documents.id, supplierName: documents.supplierName, billNo: documents.billNo, entry: documents.entry, docDate: documents.docDate, reviewedAt: documents.reviewedAt, exportedAt: documents.exportedAt, category: documents.category })
       .from(documents)
       .where(and(eq(documents.clientId, clientId), eq(documents.status, "checking"), isNull(documents.deletedAt), isNotNull(documents.supplierName)))
       .orderBy(desc(documents.createdAt))
@@ -346,7 +364,17 @@ export async function supplierContext(db: Database, clientId: string, excludeId?
     list.push({ printed, iso: d.docDate, confirmed: !!d.reviewedAt || entry?.date.confidence === 1 });
     dates.set(key, list);
   }
-  return { names: list.map((s) => s.name), history, dates };
+  // The accounts each supplier's bills were confirmed or exported under, to reuse (EXP-05).
+  const chart = chartRows.map((a) => a.fullName);
+  const accountsBySupplier = new Map<string, string[]>();
+  for (const d of docs) {
+    if (d.id === excludeId || !d.supplierName || !d.category || !chart.includes(d.category)) continue;
+    const entry = d.entry as Extraction | null;
+    if (!(d.reviewedAt || d.exportedAt || entry?.suggested_category.confidence === 1)) continue;
+    const key = normName(d.supplierName);
+    accountsBySupplier.set(key, [...(accountsBySupplier.get(key) ?? []), d.category]);
+  }
+  return { names: list.map((s) => s.name), history, dates, chart, accountsBySupplier };
 }
 
 /**
@@ -354,7 +382,13 @@ export async function supplierContext(db: Database, clientId: string, excludeId?
  * the model again. The saved model response is never changed (AUD-02).
  */
 export async function recheckDocument(db: Database, doc: Document) {
-  if (doc.entry) return applyReading(db, doc, doc.entry as Extraction, checksForEntry(doc.entry as Extraction, doc.createdAt));
+  if (doc.entry) {
+    // The business's own entry: only bring its accounts in line with the chart.
+    const ctx = await supplierContext(db, doc.clientId, doc.id);
+    const entry = applyAccounts(doc.entry as Extraction, ctx.chart, null);
+    if (entry !== doc.entry) await db.update(documents).set({ entry }).where(eq(documents.id, doc.id));
+    return applyReading(db, doc, entry, checksForEntry(entry, doc.createdAt));
+  }
   const [run] = await db
     .select({ raw: extractions.raw })
     .from(extractions)
@@ -367,7 +401,8 @@ export async function recheckDocument(db: Database, doc: Document) {
     await db.update(documents).set({ checksVersion: CHECKS_VERSION }).where(eq(documents.id, doc.id));
     return null;
   }
-  const { extraction, flags } = finishExtraction(parsed.data, doc.createdAt);
+  const finished = finishExtraction(parsed.data, doc.createdAt);
+  const { extraction, flags } = await enrichReading(db, doc, finished.extraction, finished.flags, doc.createdAt);
   return applyReading(db, doc, extraction, flags);
 }
 
@@ -484,9 +519,14 @@ export async function updateEntry(db: Database, user: User, id: string, input: E
           tax_code: old?.tax_code ?? null,
           tax_amount: old && old.amount === l.amount ? old.tax_amount : null,
           confidence: 1,
+          plain: old && old.description === l.description ? (old.plain ?? null) : null,
+          account: old?.account ?? null,
         };
       }),
   };
+  // EXP-05: the account as the business's chart names it; one that isn't in the chart shows in red.
+  const chart = await chartOf(db, doc.clientId);
+  if (chart.length) Object.assign(entry, applyAccounts(entry, chart, null));
   const flags = checksForEntry(entry, doc.createdAt);
   await applyReading(db, doc, entry, flags);
   const now = new Date();
@@ -507,7 +547,7 @@ export async function updateEntry(db: Database, user: User, id: string, input: E
  */
 const HEADER_KEY = { supplier: "supplier", date: "date", billNo: "bill_no", category: "suggested_category", paymentStatus: "payment_status", subtotal: "subtotal", vat: "vat", total: "total" } as const;
 export const FieldChange = z.object({
-  field: z.enum(["supplier", "date", "billNo", "category", "paymentStatus", "subtotal", "vat", "total", "lineDescription", "lineAmount"]),
+  field: z.enum(["supplier", "date", "billNo", "category", "paymentStatus", "subtotal", "vat", "total", "lineDescription", "lineAmount", "lineAccount"]),
   line: z.number().int().min(0).max(299).optional(),
   /** Leave out to confirm the value as it is. */
   value: z.union([z.string().max(300), z.number().finite(), z.null()]).optional(),
@@ -533,11 +573,25 @@ export async function changeEntryField(db: Database, user: User, id: string, inp
     return Math.round(n * 100) / 100;
   };
 
-  if (c.field === "lineDescription" || c.field === "lineAmount") {
+  const chart = c.field === "category" || c.field === "lineAccount" ? await chartOf(db, doc.clientId) : [];
+  // EXP-05: an account typed or picked is stored exactly as the chart names it.
+  const inChart = (v: unknown) => {
+    const t = text(v);
+    if (t === null || !chart.length) return t;
+    const name = chartName(t, chart);
+    if (!name) throw new UploadError("Pick an account from your chart of accounts.");
+    return name;
+  };
+  if (c.field === "lineDescription" || c.field === "lineAmount" || c.field === "lineAccount") {
     const i = c.line ?? -1;
     const line = entry.lines[i];
     if (!line) throw new UploadError("That item isn't on this receipt any more.");
-    if (c.field === "lineDescription" && !confirm) line.description = text(c.value) ?? "";
+    // The plain description is what people see and change; the text as printed is kept.
+    if (c.field === "lineDescription" && !confirm) line.plain = text(c.value) ?? "";
+    if (c.field === "lineAccount" && !confirm) {
+      const a = inChart(c.value);
+      line.account = a && a !== entry.suggested_category.value ? a : null;
+    }
     if (c.field === "lineAmount" && !confirm) {
       const amount = money(c.value);
       if (amount !== line.amount) { line.amount = amount; line.unit_price = null; line.tax_amount = null; }
@@ -557,6 +611,9 @@ export async function changeEntryField(db: Database, user: User, id: string, inp
       if (!confirm) value = money(c.value);
     } else if (c.field === "paymentStatus") {
       if (!confirm) value = c.value === "paid" || c.value === "unpaid" ? c.value : null;
+    } else if (c.field === "category") {
+      value = inChart(confirm ? value : c.value);
+      if (chart.length) entry.account_status = "matched";
     } else if (!confirm) value = text(c.value);
     if (confirm && value === null && c.field !== "date") throw new UploadError("There's nothing to confirm yet. Fill it in.");
     (entry[key] as { value: unknown; confidence: number }) = { value, confidence: 1 };
@@ -660,6 +717,7 @@ const PLAIN: Record<string, (f: DocFlag) => string> = {
   FUTURE_DATE: () => "The date is in the future.",
   OLD_DATE: () => "The date is more than a year ago. Check the year.",
   SUPPLIER_GUESS: () => "Check the supplier: we matched it from your earlier receipts.",
+  ACCOUNT_NOT_IN_CHART: () => "Choose an account from your chart of accounts.",
 };
 const FIELD_NAMES: Record<string, string> = { supplier: "supplier", date: "date", total: "total", subtotal: "subtotal", vat: "VAT", bill_no: "bill number", currency: "currency" };
 const fieldName = (f?: string) => (f && FIELD_NAMES[f]) || "detail";
@@ -698,7 +756,19 @@ export function entryStatus(d: Pick<Document, "status" | "flags"> & { reviewedAt
   return { label: "Ready", tone: "ok", reasons: [] };
 }
 
-export type EntryLine = { description: string; quantity: number | null; amount: number | null; taxCode: string | null; taxAmount: number | null; confidence: number };
+export type EntryLine = {
+  /** Exactly as printed. */
+  description: string;
+  /** What a person would say: "3 packs lettuce" (POR-04). */
+  plain: string;
+  /** This line's own account when it differs from the bill's (EXP-05). */
+  account: string | null;
+  quantity: number | null;
+  amount: number | null;
+  taxCode: string | null;
+  taxAmount: number | null;
+  confidence: number;
+};
 export type Entry = Document & {
   /** Corrected or confirmed by Clerra staff (outsourced review). */
   byClerra: boolean;
@@ -789,7 +859,7 @@ export async function listEntries(db: Database, user: User, clientId: string, op
     byClerra: (!!d.editedBy && byClerra.has(d.editedBy)) || (!!d.reviewedBy && byClerra.has(d.reviewedBy)),
     noDate: confirmedNoDate(d.entry as Extraction | null),
     adjustments: (((d.entry as Extraction | null) ?? latest.get(d.id))?.adjustments ?? []).map((a) => ({ description: a.description, amount: a.amount, kind: a.kind })),
-    lines: (((d.entry as Extraction | null) ?? latest.get(d.id))?.lines ?? []).map((l) => ({ description: l.description, quantity: l.quantity, amount: l.amount, taxCode: l.tax_code, taxAmount: l.tax_amount, confidence: l.confidence })),
+    lines: (((d.entry as Extraction | null) ?? latest.get(d.id))?.lines ?? []).map((l) => ({ description: l.description, plain: plainLine(l), account: l.account ?? null, quantity: l.quantity, amount: l.amount, taxCode: l.tax_code, taxAmount: l.tax_amount, confidence: l.confidence })),
   }));
 }
 

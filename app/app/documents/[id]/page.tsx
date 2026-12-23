@@ -94,7 +94,19 @@ export default async function Receipt({ params }: { params: Promise<{ id: string
                     <h3 style={{ margin: 0 }} className={r.flagFields.includes("lines") ? "tone-warn" : undefined}>Items{r.flagFields.includes("lines") ? ": check these" : ""}</h3>
                     <table className="lines">
                       <thead><tr><th scope="col">Item</th><th scope="col" className="r">Qty</th><th scope="col" className="r">Amount</th></tr></thead>
-                      <tbody>{r.lines.map((l, i) => <tr key={i}><td>{l.description}</td><td className="r num">{l.quantity ?? ""}</td><td className="r num">{amount(l.amount)}</td></tr>)}</tbody>
+                      <tbody>
+                        {r.lines.map((l, i) => (
+                          <tr key={i}>
+                            <td>
+                              {l.plain || l.description}
+                              {l.description && l.description !== l.plain && <span className="printed">{l.description}</span>}
+                              {l.account && <span className="printed">Account: {l.account}</span>}
+                            </td>
+                            <td className="r num">{l.quantity ?? ""}</td>
+                            <td className="r num">{amount(l.amount)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
                     </table>
                   </>
                 )}

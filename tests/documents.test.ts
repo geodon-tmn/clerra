@@ -231,7 +231,7 @@ describe("receipts as entries (POR-04, POR-07)", () => {
     expect(entryStatus(e)).toEqual({ label: "Ready", tone: "ok", reasons: [] });
     expect(e.subtotal).toBe("40.00");
     expect(e.vat).toBe("7.00");
-    expect(e.category).toBe("Food and beverage cost");
+    expect(e.category).toBe("Cost of Goods Sold:Food Cost"); // the chart's own name (EXP-05)
     expect(e.lines.map((l) => l.description)).toEqual(["Tomatoes 3 lb", "Onions 2 lb"]);
   });
 
@@ -332,7 +332,7 @@ describe("fixing entries (POR-05, AUD-02)", () => {
     const [e] = await listEntries(db, owner, clientId);
     expect(entryStatus(e)).toEqual({ label: "Ready", tone: "ok", reasons: [] });
     expect(e.total).toBe("47.00");
-    expect(e.category).toBe("Food Cost");
+    expect(e.category).toBe("Cost of Goods Sold:Food Cost");
     expect(e.paymentStatus).toBe("paid");
     expect(e.lines.map((l) => l.description)).toEqual(["Tomatoes", "Onions"]);
     expect(e.editedBy).toBe(owner.id);
@@ -441,7 +441,7 @@ describe("fixing entries (POR-05, AUD-02)", () => {
     await changeEntryField(db, owner, d.id, { field: "lineDescription", line: 0, value: "  Tomatoes, 10 lb " });
     const [e] = await listEntries(db, owner, clientId);
     expect(e.noDate).toBe(true);
-    expect(e.lines[0]).toMatchObject({ description: "Tomatoes, 10 lb", amount: 1234.57, confidence: 1 });
+    expect(e.lines[0]).toMatchObject({ plain: "Tomatoes, 10 lb", description: "Tomatoes 3 lb", amount: 1234.57, confidence: 1 }); // the printed text is kept
     await expect(changeEntryField(db, owner, d.id, { field: "total", value: "abc" })).rejects.toThrow(/amount/);
     await expect(changeEntryField(db, owner, d.id, { field: "lineAmount", line: 99, value: 1 })).rejects.toThrow();
   });
@@ -491,10 +491,11 @@ describe("fixing entries (POR-05, AUD-02)", () => {
     expect((await planExport(db, owner, clientId, { period, onlyNew: true })).bills).toHaveLength(0);
     expect((await planExport(db, owner, clientId, { period, onlyNew: false })).bills).toHaveLength(1);
     await new Promise((r) => setTimeout(r, 5));
-    await changeEntryField(db, owner, ok.id, { field: "category", value: "Supplies" });
+    await expect(changeEntryField(db, owner, ok.id, { field: "category", value: "Office party" })).rejects.toThrow(/chart of accounts/);
+    await changeEntryField(db, owner, ok.id, { field: "category", value: "kitchen supply" });
     expect(await status(ok.id)).toBe("Ready");
     plan = await planExport(db, owner, clientId, { period, onlyNew: true });
-    expect(plan.bills[0]?.category).toBe("Supplies");
+    expect(plan.bills[0]?.category).toBe("Kitchen Supplies");
   });
 
   it("learns a supplier's month-first dates and reads ambiguous ones that way (EXT-08)", async () => {

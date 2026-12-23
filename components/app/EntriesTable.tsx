@@ -60,7 +60,10 @@ function Lines({ r }: { r: EntryRow }) {
       <tbody>
         {r.lines.map((l, i) => (
           <tr key={i} className={flagged && l.confidence < 0.85 ? "attn-row" : undefined}>
-            <td>{l.description || <span className="attn missing">No description</span>}</td>
+            <td>
+              {l.plain || l.description || <span className="attn missing">No description</span>}
+              {l.description && l.description !== l.plain && <span className="printed">{l.description}</span>}
+            </td>
             <td className="r num">{l.quantity ?? ""}</td>
             <td className="r num"><Val v={l.amount === null ? null : amount(l.amount)} flag={flagged && (l.amount === null || l.confidence < 0.85)} /></td>
           </tr>
