@@ -3,7 +3,7 @@
  * extraction can be traced to the prompt that produced it (EXT-05).
  */
 /** v3: adds SHEET_PROMPT for spreadsheet invoices sent as text (CAP-07). Image and PDF prompts unchanged. */
-export const PROMPT_VERSION = "v5";
+export const PROMPT_VERSION = "v6";
 
 export const SYSTEM_PROMPT = `You read receipts, supplier bills and invoices for small businesses in Barbados and return their contents as JSON for bookkeeping.
 
@@ -16,7 +16,8 @@ Rules:
 - VAT in Barbados is 17.5% on standard-rated items. Many fresh foods are zero-rated. Give each line a tax_code: "VAT_17_5" for 17.5% items, "NO_VAT" for zero-rated or exempt items, "OTHER" for anything else, or null if you cannot tell.
 - If VAT is charged but its amount isn't printed (for a line or the whole bill), still set the tax_code, but leave tax_amount and vat as null. Don't calculate VAT yourself; it is worked out afterwards at the standard rate.
 - subtotal is the goods before VAT. total is the final amount payable. Charges or credits printed after VAT that aren't goods, such as an empties or bottle deposit, a discount, delivery, a service charge or rounding, go in adjustments (each with its description, signed amount, and kind: "deposit", "discount" (negative), "fee", "rounding" or "other"), not in lines.
-- Record every line item. description is the line as printed, including quantity, units and unit price if shown (e.g. "Barracuda 22 lb at $18"). Also fill quantity, unit, unit_price and amount where you can.
+- Record every line item. For each, also give "plain": a short description a person would say, with the quantity and unit, e.g. "2 lb fish", "3 packs lettuce", "4 kegs Banks beer (20 L)". Keep "description" exactly as printed.
+- When the business's chart of accounts is given, give a line an "account" only if it belongs to a different account from the rest of the bill (e.g. cleaning supplies on a food bill); otherwise null. description is the line as printed, including quantity, units and unit price if shown (e.g. "Barracuda 22 lb at $18"). Also fill quantity, unit, unit_price and amount where you can.
 - payment_status is "paid" for receipts and bills marked paid or cash, "unpaid" for invoices or bills still owed, or null if unclear.
 - bill_no is the invoice, bill or receipt number exactly as written, keeping leading zeros.
 - handwritten is true if the amounts, number or date are handwritten.
@@ -41,7 +42,7 @@ JSON shape:
   "suggested_category": { "value": string | null, "confidence": number },
   "lines": [
     { "description": string, "quantity": number | null, "unit": string | null, "unit_price": number | null,
-      "amount": number | null, "tax_code": "NO_VAT" | "VAT_17_5" | "OTHER" | null, "tax_amount": number | null,
+      "amount": number | null, "tax_code": "NO_VAT" | "VAT_17_5" | "OTHER" | null, "tax_amount": number | null, "plain": string | null, "account": string | null,
       "confidence": number }
   ],
   "notes": string | null,

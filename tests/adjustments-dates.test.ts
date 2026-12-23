@@ -52,7 +52,7 @@ describe("other charges after VAT (LIN-07)", () => {
         lines: [{ description: "Keg", amount: 538.16, taxCode: "VAT_17_5", taxAmount: 94.18 }], adjustments: [{ description: "Empties deposit", amount: 0.04 }] },
       taxNames([]),
     );
-    expect(lines).toEqual([
+    expect(lines).toMatchObject([
       { description: "Keg", amount: 538.16, taxCode: "VAT 17.5%", taxAmount: 94.18 },
       { description: "Empties deposit", amount: 0.04, taxCode: "Zero-rated", taxAmount: 0 },
     ]);

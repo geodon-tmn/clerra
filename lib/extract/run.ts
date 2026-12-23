@@ -47,9 +47,15 @@ export function finishExtraction(parsed: Extraction, today: Date = new Date()): 
 }
 
 /** Run one document through one model, retrying once on invalid output (EXT-03). */
-export async function runExtraction(provider: Provider, file: PreparedFile, today: Date = new Date()): Promise<RunResult> {
+/** The business's chart, so the model names accounts exactly as their books do (EXP-05). */
+export function chartNote(accounts: string[] | undefined) {
+  if (!accounts?.length) return "";
+  return `\n\nThis business's chart of accounts is below. For suggested_category, and for a line's account when it belongs to a different account than the bill, use one of these names exactly as written (including any number). If none fits, use the closest.\n${accounts.slice(0, 400).map((a) => `- ${a}`).join("\n")}`;
+}
+
+export async function runExtraction(provider: Provider, file: PreparedFile, today: Date = new Date(), context: { accounts?: string[] } = {}): Promise<RunResult> {
   const started = Date.now();
-  const turns: Message[] = [{ role: "user", text: isTextFile(file) ? SHEET_PROMPT : USER_PROMPT }];
+  const turns: Message[] = [{ role: "user", text: (isTextFile(file) ? SHEET_PROMPT : USER_PROMPT) + chartNote(context.accounts) }];
   const raw: string[] = [];
   let inputTokens = 0;
   let outputTokens = 0;

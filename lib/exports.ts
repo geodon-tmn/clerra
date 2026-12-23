@@ -16,7 +16,17 @@ import { listImported } from "./clients";
 import { entryStatus, listEntries, type Entry } from "./documents";
 import { inPeriod, type Period } from "./months";
 
-export type ExportLine = { description: string; amount: number | null; taxCode: string | null; taxAmount: number | null };
+export type ExportLine = {
+  description: string;
+  amount: number | null;
+  taxCode: string | null;
+  taxAmount: number | null;
+  /** What a person would say ("3 packs lettuce"); used as the line description when there is one. */
+  plain?: string | null;
+  /** The line's own account when it differs from the bill's. */
+  account?: string | null;
+};
+type Booked = { description: string; printed: string; account: string | null; amount: number; taxCode: string; taxAmount: number };
 export type ExportBill = {
   id: string;
   supplier: string | null;
@@ -38,7 +48,7 @@ export type ExportBill = {
   adjustments?: { description: string; amount: number }[];
 };
 export type TaxNames = { standard: string; zero: string; other: string };
-export type ExportRow = { billNo: string; supplier: string; date: string; dueDate: string; account: string; description: string; amount: number; taxCode: string; taxAmount: number; currency: string; memo: string; billId: string };
+export type ExportRow = { billNo: string; supplier: string; date: string; dueDate: string; account: string; description: string; printed: string; amount: number; taxCode: string; taxAmount: number; currency: string; memo: string; billId: string };
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const close = (a: number, b: number) => Math.abs(a - b) <= SETTINGS.lineTolerance + 1e-9;
@@ -62,12 +72,14 @@ export const standInBillNo = (id: string) => `CLR-${id.replace(/-/g, "").slice(0
  * are; lines that add up to the total are VAT-inclusive, so their VAT is taken out; otherwise (no
  * lines, or they don't add up) the bill goes in as one line for its subtotal.
  */
-export function bookableLines(b: ExportBill, tax: TaxNames): { description: string; amount: number; taxCode: string; taxAmount: number }[] {
-  const extras = (b.adjustments ?? []).filter((a) => a.amount !== 0).map((a) => ({ description: a.description, amount: r2(a.amount), taxCode: tax.zero, taxAmount: 0 }));
+export function bookableLines(b: ExportBill, tax: TaxNames): Booked[] {
+  const extras = (b.adjustments ?? []).filter((a) => a.amount !== 0).map((a) => ({ description: a.description, printed: a.description, account: null, amount: r2(a.amount), taxCode: tax.zero, taxAmount: 0 }));
   return [...goodsLines(b, tax), ...extras];
 }
 
-function goodsLines(b: ExportBill, tax: TaxNames): { description: string; amount: number; taxCode: string; taxAmount: number }[] {
+const say = (l: ExportLine) => (l.plain?.trim() ? l.plain.trim() : l.description);
+
+function goodsLines(b: ExportBill, tax: TaxNames): Booked[] {
   const adj = r2((b.adjustments ?? []).reduce((t, a) => t + a.amount, 0));
   const goodsTotal = b.total === null ? null : r2(b.total - adj);
   const code = (c: string | null, taxAmount: number) => (c === "VAT_17_5" ? tax.standard : c === "NO_VAT" ? tax.zero : c === "OTHER" ? tax.other : taxAmount > 0 ? tax.standard : tax.zero);
@@ -78,18 +90,18 @@ function goodsLines(b: ExportBill, tax: TaxNames): { description: string; amount
   if (lines.length && subtotal !== null && close(sum, subtotal)) {
     return lines.map((l) => {
       const t = l.taxAmount ?? (l.taxCode === "VAT_17_5" ? r2((l.amount ?? 0) * SETTINGS.vatRate) : 0);
-      return { description: l.description, amount: r2(l.amount ?? 0), taxCode: code(l.taxCode, t), taxAmount: r2(t) };
+      return { description: say(l), printed: l.description, account: l.account ?? null, amount: r2(l.amount ?? 0), taxCode: code(l.taxCode, t), taxAmount: r2(t) };
     });
   }
   if (lines.length && goodsTotal !== null && close(sum, goodsTotal) && vat > 0) {
     return lines.map((l) => {
       const gross = l.amount ?? 0;
       const t = l.taxCode === "VAT_17_5" ? r2(l.taxAmount ?? (gross * SETTINGS.vatRate) / (1 + SETTINGS.vatRate)) : l.taxCode === null ? 0 : r2(l.taxAmount ?? 0);
-      return { description: l.description, amount: r2(gross - t), taxCode: code(l.taxCode, t), taxAmount: t };
+      return { description: say(l), printed: l.description, account: l.account ?? null, amount: r2(gross - t), taxCode: code(l.taxCode, t), taxAmount: t };
     });
   }
-  const desc = lines.length ? lines.map((l) => l.description).filter(Boolean).slice(0, 5).join("; ") : "Purchases as per bill";
-  return [{ description: desc.slice(0, 300), amount: r2(subtotal ?? 0), taxCode: vat > 0 ? tax.standard : tax.zero, taxAmount: r2(vat) }];
+  const desc = lines.length ? lines.map(say).filter(Boolean).slice(0, 5).join("; ") : "Purchases as per bill";
+  return [{ description: desc.slice(0, 300), printed: lines.map((l) => l.description).join("; ").slice(0, 300), account: null, amount: r2(subtotal ?? 0), taxCode: vat > 0 ? tax.standard : tax.zero, taxAmount: r2(vat) }];
 }
 
 /** One row per line, every row carrying its bill's number, supplier, date and account. */
@@ -104,8 +116,9 @@ export function exportRows(bills: ExportBill[], tax: TaxNames): ExportRow[] {
       supplier: b.supplier ?? "Unknown supplier",
       date: ddmmyyyy(iso),
       dueDate: ddmmyyyy(iso),
-      account: b.category ?? "Uncategorised Expense",
+      account: l.account ?? b.category ?? "Uncategorised Expense",
       description: l.description,
+      printed: l.printed,
       amount: l.amount,
       taxCode: l.taxCode,
       taxAmount: l.taxAmount,
@@ -142,10 +155,10 @@ export function buildExport(format: ExportFormat, bills: ExportBill[], tax: TaxN
   }
   const byId = new Map(bills.map((b) => [b.id, b]));
   const csv = toCsv(
-    ["Bill no.", "Supplier", "Bill date", "Due date", "Account", "Description", "Amount (excl. VAT)", "VAT code", "VAT", "Line total", "Bill subtotal", "Bill VAT", "Bill total", "Currency", "Paid", "Memo", "Clerra ID"],
+    ["Bill no.", "Supplier", "Bill date", "Due date", "Account", "Description", "As printed", "Amount (excl. VAT)", "VAT code", "VAT", "Line total", "Bill subtotal", "Bill VAT", "Bill total", "Currency", "Paid", "Memo", "Clerra ID"],
     rows.map((r) => {
       const b = byId.get(r.billId)!;
-      return [r.billNo, r.supplier, r.date, r.dueDate, r.account, r.description, r.amount, r.taxCode, r.taxAmount, r2(r.amount + r.taxAmount), b.subtotal ?? "", b.vat ?? "", b.total ?? "", r.currency, b.paymentStatus === "paid" ? "Yes" : b.paymentStatus === "unpaid" ? "No" : "", r.memo, r.billId];
+      return [r.billNo, r.supplier, r.date, r.dueDate, r.account, r.description, r.printed, r.amount, r.taxCode, r.taxAmount, r2(r.amount + r.taxAmount), b.subtotal ?? "", b.vat ?? "", b.total ?? "", r.currency, b.paymentStatus === "paid" ? "Yes" : b.paymentStatus === "unpaid" ? "No" : "", r.memo, r.billId];
     }),
   );
   return { csv, rows };
@@ -172,7 +185,7 @@ export function toExportBill(e: Entry): ExportBill {
     paymentStatus: e.paymentStatus === "paid" || e.paymentStatus === "unpaid" ? e.paymentStatus : null,
     fileName: e.fileName,
     adjustments: e.adjustments.map((a) => ({ description: a.description, amount: a.amount })),
-    lines: e.lines.map((l) => ({ description: l.description, amount: l.amount, taxCode: l.taxCode, taxAmount: l.taxAmount })),
+    lines: e.lines.map((l) => ({ description: l.description, plain: l.plain, account: l.account, amount: l.amount, taxCode: l.taxCode, taxAmount: l.taxAmount })),
   };
 }
 
@@ -188,7 +201,7 @@ export async function planExport(db: Database, user: User, clientId: string, opt
   const chosen = inP.filter((e) => label(e) === "Ready" || (!opts.onlyNew && label(e) === "Exported"));
   const known = new Set(lists.accounts.map((a) => a.fullName.toLowerCase()));
   const missingAccounts = known.size
-    ? [...new Set(chosen.map((e) => e.category ?? "Uncategorised Expense").filter((c) => !known.has(c.toLowerCase())))]
+    ? [...new Set(chosen.flatMap((e) => [e.category ?? "Uncategorised Expense", ...e.lines.map((l) => l.account).filter((x): x is string => !!x)]).filter((c) => !known.has(c.toLowerCase())))]
     : [];
   return {
     bills: chosen.map(toExportBill),
