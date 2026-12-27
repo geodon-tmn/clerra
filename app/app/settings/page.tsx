@@ -38,6 +38,11 @@ export default async function Settings() {
           <p style={{ margin: 0 }}>{plan ? `${plan.name}: up to ${plan.documents} documents a month.` : "Your plan hasn't been set yet."}</p>
           <p className="muted small" style={{ margin: 0 }}>To change your plan, contact Clerra.</p>
         </section>
+        <section className="card" id="learned" aria-labelledby="learned-h">
+          <h2 id="learned-h" className="card-title">What Clerra has learned</h2>
+          <p style={{ margin: 0 }}>Your corrections, trusted suppliers, and each supplier’s date order and usual account. Used for your business only.</p>
+          <div className="editor-actions"><a className="btn" href="/app/settings/learned">See what’s learned</a></div>
+        </section>
         <section className="card" id="help" aria-labelledby="help-h">
           <h2 id="help-h" className="card-title">Help &amp; support</h2>
           <p style={{ margin: 0 }}>Questions about a document or your account? Get in touch.</p>

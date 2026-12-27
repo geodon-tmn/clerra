@@ -3,7 +3,8 @@
  * extraction can be traced to the prompt that produced it (EXT-05).
  */
 /** v3: adds SHEET_PROMPT for spreadsheet invoices sent as text (CAP-07). Image and PDF prompts unchanged. */
-export const PROMPT_VERSION = "v6";
+/** v7: the business's earlier corrections can follow the chart of accounts as examples (EXT-09). */
+export const PROMPT_VERSION = "v7";
 
 export const SYSTEM_PROMPT = `You read receipts, supplier bills and invoices for small businesses in Barbados and return their contents as JSON for bookkeeping.
 

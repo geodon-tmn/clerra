@@ -8,6 +8,7 @@ import { explainGap } from "./adjustments";
 import { inferVat, type Inference } from "./infer";
 import { costUsd } from "./providers/price";
 import type { Extraction } from "./schema";
+import { lessonsNote, type Lesson } from "./lessons";
 
 export type RunResult = {
   provider: string;
@@ -53,9 +54,9 @@ export function chartNote(accounts: string[] | undefined) {
   return `\n\nThis business's chart of accounts is below. For suggested_category, and for a line's account when it belongs to a different account than the bill, use one of these names exactly as written (including any number). If none fits, use the closest.\n${accounts.slice(0, 400).map((a) => `- ${a}`).join("\n")}`;
 }
 
-export async function runExtraction(provider: Provider, file: PreparedFile, today: Date = new Date(), context: { accounts?: string[] } = {}): Promise<RunResult> {
+export async function runExtraction(provider: Provider, file: PreparedFile, today: Date = new Date(), context: { accounts?: string[]; lessons?: Lesson[] } = {}): Promise<RunResult> {
   const started = Date.now();
-  const turns: Message[] = [{ role: "user", text: (isTextFile(file) ? SHEET_PROMPT : USER_PROMPT) + chartNote(context.accounts) }];
+  const turns: Message[] = [{ role: "user", text: (isTextFile(file) ? SHEET_PROMPT : USER_PROMPT) + chartNote(context.accounts) + lessonsNote(context.lessons ?? []) }];
   const raw: string[] = [];
   let inputTokens = 0;
   let outputTokens = 0;

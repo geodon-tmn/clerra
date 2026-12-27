@@ -17,4 +17,13 @@ export const SETTINGS = {
   recentDays: 62,
   /** Dates older than this are flagged, usually a misread year (VAL-05). */
   maxAgeDays: 365,
+  /**
+   * A supplier is trusted once this many of its latest accepted bills needed no corrections
+   * (EXT-09). Fields on its bills read with at least `trustedConfidence` are then not flagged.
+   * One corrected bill ends the run.
+   */
+  trustAfterBills: 5,
+  trustedConfidence: 0.6,
+  /** Most corrections sent to the model as examples with each document (EXT-09). */
+  lessonsInPrompt: 30,
 } as const;

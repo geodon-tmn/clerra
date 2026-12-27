@@ -426,6 +426,7 @@ describe("fixing entries (POR-05, AUD-02)", () => {
     await changeEntryField(db, owner, d.id, { field: "total" }); // confirm as it is
     [e] = await listEntries(db, owner, clientId);
     expect(e.total).toBe(islandProduce().total.value!.toFixed(2));
+    expect(entryStatus(e).reasons).toEqual([]);
     expect(entryStatus(e).label).toBe("Ready");
     // other fields keep their reading; the original reading is kept
     expect(e.supplierName).toBe(islandProduce().supplier.value);
@@ -568,5 +569,86 @@ describe("second chance for receipts that couldn't be read (EXT-03)", () => {
     const res = await runExtraction(cut, { name: "a.png", mimeType: "image/jpeg", base64: "x" });
     expect(calls).toBe(1);
     expect(res.error).toMatch(/cut off/);
+  });
+});
+
+describe("learning from corrections (EXT-09)", () => {
+  const promptFake = (reply: unknown) => {
+    const p = {
+      id: "fake",
+      model: "fake-1",
+      prompts: [] as string[],
+      async call(_file: unknown, _system: string, turns: { text: string }[]) {
+        p.prompts.push(turns[0].text);
+        return { text: JSON.stringify(reply), inputTokens: 100, outputTokens: 50 };
+      },
+    };
+    return p;
+  };
+  const upload = async (n: number) => acceptUpload(db, owner, { name: `r${n}.png`, bytes: Buffer.concat([png, Buffer.from([n])]) });
+  // Bills a few weeks apart, so none looks like a copy of another.
+  const bill = (n: number) => ({
+    ...islandProduce(),
+    bill_no: { value: String(100 + n), confidence: 0.97 },
+    date: { value: new Date(Date.UTC(2026, 7, 1) + n * 12 * 86_400_000).toISOString().slice(0, 10), confidence: 0.97 },
+  });
+
+  it("words the supplier's next bill the way the business corrected it, and tells the model", async () => {
+    const { changeEntryField, listEntries } = await import("@/lib/documents");
+    const { listLessons } = await import("@/lib/learning");
+    const first = await upload(1);
+    await processDocument(db, first.id, fake(bill(1)), today);
+    await changeEntryField(db, owner, first.id, { field: "lineDescription", line: 0, value: "3 lb tomatoes" });
+    const lessons = await listLessons(db, owner, clientId);
+    expect(lessons).toEqual([expect.objectContaining({ kind: "wording", printed: "Tomatoes 3 lb", corrected: "3 lb tomatoes", supplierName: "Island Produce" })]);
+
+    const second = await upload(2);
+    const model = promptFake(bill(2));
+    await processDocument(db, second.id, model as unknown as Provider, today);
+    expect(model.prompts[0]).toContain('"Tomatoes 3 lb" means "3 lb tomatoes"');
+    const e = (await listEntries(db, owner, clientId)).find((x) => x.id === second.id)!;
+    expect(e.lines[0].plain).toBe("3 lb tomatoes");
+    // Another business never sees it.
+    expect(await listLessons(db, otherOwner, otherOwner.clientId!)).toEqual([]);
+  });
+
+  it("trusts a supplier after 5 accepted bills left as read, so a fairly sure total isn't flagged", async () => {
+    const { markLooksRight, listEntries, entryStatus, changeEntryField } = await import("@/lib/documents");
+    for (let n = 1; n <= 5; n++) {
+      const d = await upload(n);
+      await processDocument(db, d.id, fake(bill(n)), today);
+      await markLooksRight(db, owner, d.id);
+    }
+    const { learnedOverview } = await import("@/lib/documents");
+    expect(await learnedOverview(db, owner, clientId)).toEqual([expect.objectContaining({ name: "Island Produce", trusted: true, streak: 5 })]);
+    await expect(learnedOverview(db, otherOwner, clientId)).rejects.toBeInstanceOf(Forbidden);
+    const unsure = { ...bill(6), total: { value: 47, confidence: 0.7 } };
+    const sixth = await upload(6);
+    await processDocument(db, sixth.id, fake(unsure), today);
+    let e = (await listEntries(db, owner, clientId)).find((x) => x.id === sixth.id)!;
+    expect(entryStatus(e).reasons).toEqual([]);
+    expect(entryStatus(e).label).toBe("Ready");
+
+    // A correction on the next accepted bill ends the run of trust.
+    await changeEntryField(db, owner, sixth.id, { field: "total", value: 74 });
+    const seventh = await upload(7);
+    await processDocument(db, seventh.id, fake(unsure), today);
+    e = (await listEntries(db, owner, clientId)).find((x) => x.id === seventh.id)!;
+    expect(entryStatus(e).label).not.toBe("Ready");
+  });
+
+  it("lets the owner remove a lesson, not their staff; removing is logged", async () => {
+    const { changeEntryField } = await import("@/lib/documents");
+    const { listLessons, removeLesson } = await import("@/lib/learning");
+    const staff = await addPerson(db, admin, clientId, { name: "Kim", email: "kim@bay.test", role: "staff" });
+    const d = await upload(1);
+    await processDocument(db, d.id, fake(bill(1)), today);
+    await changeEntryField(db, owner, d.id, { field: "lineDescription", line: 1, value: "2 lb onions" });
+    const [l] = await listLessons(db, owner, clientId);
+    await expect(removeLesson(db, staff, l.id)).rejects.toBeInstanceOf(Forbidden);
+    await expect(removeLesson(db, otherOwner, l.id)).rejects.toBeInstanceOf(Forbidden);
+    await removeLesson(db, owner, l.id);
+    expect(await listLessons(db, owner, clientId)).toEqual([]);
+    expect((await db.select().from(auditLog)).some((a) => a.objectType === "supplier_lesson" && a.action === "remove")).toBe(true);
   });
 });

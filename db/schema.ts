@@ -276,3 +276,39 @@ export const exportsLog = pgTable(
   (t) => [index("exports_client_idx").on(t.clientId, t.createdAt)],
 );
 export type ExportRecord = typeof exportsLog.$inferSelect;
+
+/**
+ * What the business taught Clerra by correcting a reading, per supplier (EXT-09): how a line's
+ * wording should read ("TOM 3LB" is "3 lb tomatoes"), what a supplier's name printed as, and
+ * numbers that were misread. Used on the supplier's next bills and sent to the model as examples.
+ * The owner can remove one; it's kept, marked removed, for the record (AUD-01).
+ */
+export const supplierLessons = pgTable(
+  "supplier_lessons",
+  {
+    id: id(),
+    clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+    /** The supplier as the business names it, and its normalised form for matching. */
+    supplierName: text("supplier_name").notNull(),
+    supplierKey: text("supplier_key").notNull(),
+    kind: text("kind", { enum: ["wording", "supplier_name", "number"] }).notNull(),
+    /** What was printed or read: a line as printed, a name as printed, or which number ("total"). */
+    printed: text("printed").notNull(),
+    printedKey: text("printed_key").notNull(),
+    /** For a number: the value as it was read. */
+    readValue: text("read_value"),
+    corrected: text("corrected").notNull(),
+    times: integer("times").notNull().default(1),
+    documentId: uuid("document_id").references(() => documents.id, { onDelete: "set null" }),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    removedAt: timestamp("removed_at", { withTimezone: true }),
+    removedBy: uuid("removed_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: created(),
+    updatedAt: updated(),
+  },
+  (t) => [
+    uniqueIndex("supplier_lessons_unique").on(t.clientId, t.supplierKey, t.kind, t.printedKey),
+    index("supplier_lessons_client_idx").on(t.clientId, t.updatedAt),
+  ],
+);
+export type SupplierLesson = typeof supplierLessons.$inferSelect;
