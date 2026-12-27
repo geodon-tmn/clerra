@@ -12,7 +12,7 @@ export const booksType = pgEnum("books_type", ["qbo", "qbd", "zoho", "csv", "xls
 export const approvalMode = pgEnum("approval_mode", ["automatic", "client_approves"]);
 export const clientStatus = pgEnum("client_status", ["setting_up", "active", "paused"]);
 /** Pricing plans (BBD 39 / 69 / 119 for 25 / 75 / 150 documents a month). */
-export const plan = pgEnum("plan", ["starter", "growth", "pro"]);
+export const plan = pgEnum("plan", ["starter", "growth", "pro", "business"]);
 
 /** A business enrolled with Clerra (ADM-01). */
 export const clients = pgTable("clients", {
