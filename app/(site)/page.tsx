@@ -6,7 +6,7 @@ import { BOOKS_OPTIONS, VOLUME_OPTIONS } from "@/lib/leads";
 
 export const metadata: Metadata = {
   title: "Clerra: bookkeeping help for small and medium-sized businesses",
-  description: "Send receipts or supplier bills by WhatsApp or upload. A person checks every line. You or your bookkeeper import the file.",
+  description: "Upload receipts or supplier bills from your phone or computer. WhatsApp is coming soon. A person checks every line. You or your bookkeeper import the file.",
 };
 
 const PLANS = [
@@ -17,7 +17,7 @@ const PLANS = [
 
 const FAQS: [string, string][] = [
   ["Can I keep my bookkeeper?", "Yes. Clerra prepares the files and your bookkeeper or accountant imports and reviews them as they do today."],
-  ["Which files can I send?", "Photos and PDFs of receipts and bills, and spreadsheet invoices in CSV or Excel. Send them on WhatsApp or upload them in the app."],
+  ["Which files can I send?", "Photos and PDFs of receipts and bills, and spreadsheet invoices in CSV or Excel. Upload them in the app from your phone or computer. Sending them on WhatsApp is coming soon."],
   ["I don't use accounting software. Can I still use Clerra?", "Yes. We keep your purchase records organised, with every line and its VAT, and give you files ready for your accountant."],
   ["How do I get started?", "Fill in the form at the bottom of this page. We'll set up your account with your supplier list and chart of accounts, then you can start sending receipts."],
 ];
@@ -34,7 +34,8 @@ export default function Home() {
         <div className="site-hero-copy">
           <p className="site-eyebrow">Bookkeeping help for small and medium-sized businesses</p>
           <h1 className="site-h1">Snap the receipt. <span>We&rsquo;ll get it into your books.</span></h1>
-          <p className="site-lead">Send receipts or supplier bills by WhatsApp or upload. A person checks every line. You or your bookkeeper import the file.</p>
+          <p className="site-lead">Upload receipts or supplier bills from your phone or computer. A person checks every line. You or your bookkeeper import the file.</p>
+          <p className="site-soon-line"><span className="site-soon">Coming soon</span> Send them straight from WhatsApp.</p>
           <div className="site-hero-ctas">
             <a href="#signup" className="site-btn">Start your free month <Arrow /></a>
             <a href="#how" className="site-link-strong">See how it works</a>
@@ -49,7 +50,8 @@ export default function Home() {
           <div>
             <svg width="88" height="88" viewBox="0 0 96 96" fill="none" stroke="#086653" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="28" y="10" width="40" height="76" rx="8" /><path d="M42 78h12M48 60V30M38 40l10-10 10 10" /><path d="M74 14l8-6M78 24l10-2" stroke="#E9AD48" /></svg>
             <h3>1. Send it</h3>
-            <p>WhatsApp or upload.</p>
+            <p>Upload a photo, PDF or spreadsheet from your phone or computer.</p>
+            <p><span className="site-soon">Coming soon</span> Or send it on WhatsApp.</p>
           </div>
           <div>
             <svg width="88" height="88" viewBox="0 0 96 96" fill="none" stroke="#086653" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="12" y="12" width="48" height="60" rx="6" /><path d="M22 28l4 4 8-8M22 46l4 4 8-8M40 30h10M40 48h8" /><circle cx="62" cy="60" r="16" /><path d="M74 72l12 12" /><path d="M55 60l5 5 9-10" stroke="#E9AD48" /></svg>

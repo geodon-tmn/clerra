@@ -16,6 +16,9 @@
 .center { text-align: center; }
 .site-eyebrow { margin: 0 0 14px; font-size: 13px; line-height: 1.4; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--evergreen); }
 .site-lead { margin: 18px 0 0; max-width: 540px; }
+/* "Coming soon" for features not live yet, such as WhatsApp (WEB-01) */
+.site-soon { display: inline-block; font-size: 12px; font-weight: 700; letter-spacing: 0.02em; padding: 2px 8px; border-radius: 999px; background: #fdf3df; color: #8a5a00; vertical-align: 1px; margin-right: 6px; }
+.site-soon-line { margin: 10px 0 0; color: #4c5a56; font-size: 15px; }
 .site-sub { color: var(--muted); margin: 0 0 24px; }
 .site-note { margin: 0; font-size: 13px; color: var(--muted); }
 
