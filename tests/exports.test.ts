@@ -26,7 +26,7 @@ describe("QuickBooks Online bills CSV (EXP-01)", () => {
     const t = taxNames([{ name: "Standard 17.5%", rate: 0.175 }, { name: "Zero Rated", rate: 0 }]);
     expect(t).toMatchObject({ standard: "Standard 17.5%", zero: "Zero Rated" });
     const lines = bookableLines(bill({ lines: [{ description: "Fish", amount: 40, taxCode: "NO_VAT", taxAmount: null }], vat: 0, total: 40 }), t);
-    expect(lines).toEqual([{ description: "Fish", amount: 40, taxCode: "Zero Rated", taxAmount: 0 }]);
+    expect(lines).toMatchObject([{ description: "Fish", amount: 40, taxCode: "Zero Rated", taxAmount: 0 }]);
   });
 
   it("takes VAT out of lines that include it", () => {
@@ -37,7 +37,7 @@ describe("QuickBooks Online bills CSV (EXP-01)", () => {
   });
 
   it("books one line for a bill with no lines or lines that don't add up", () => {
-    expect(bookableLines(bill({ lines: [] }), tax)).toEqual([{ description: "Purchases as per bill", amount: 40, taxCode: "VAT 17.5%", taxAmount: 7 }]);
+    expect(bookableLines(bill({ lines: [] }), tax)).toMatchObject([{ description: "Purchases as per bill", amount: 40, taxCode: "VAT 17.5%", taxAmount: 7 }]);
     expect(bookableLines(bill({ lines: [{ description: "Tomatoes", amount: 12, taxCode: null, taxAmount: null }] }), tax)[0]).toMatchObject({ amount: 40, description: "Tomatoes" });
   });
 
@@ -64,5 +64,22 @@ describe("CSV ledger and file names", () => {
   });
   it("names files safely", () => {
     expect(exportFileName("qbo", "Bay Street Kitchen & Bar", "November 2026")).toBe("Clerra-QuickBooks-bills-Bay-Street-Kitchen-Bar-November-2026.csv");
+  });
+});
+
+describe("exact accounts and plain descriptions in the QuickBooks file (EXP-05)", () => {
+  it("uses each line's own account and its plain description", () => {
+    const b = bill({
+      category: "5000-2 Cost of Goods Sold:Food and Beverage Cost",
+      lines: [
+        { description: "3 ea @ $15 for pack lettuce", plain: "3 packs lettuce", amount: 30, taxCode: "VAT_17_5", taxAmount: 5.25 },
+        { description: "BLEACH 1GAL", plain: "1 gallon bleach", account: "6230-1 Repairs and Maintenance:Bar and Restaurant Supplies", amount: 10, taxCode: "VAT_17_5", taxAmount: 1.75 },
+      ],
+    });
+    const [, a, c] = parse(buildExport("qbo", [b], tax).csv);
+    expect([a[4], a[5]]).toEqual(["5000-2 Cost of Goods Sold:Food and Beverage Cost", "3 packs lettuce"]);
+    expect([c[4], c[5]]).toEqual(["6230-1 Repairs and Maintenance:Bar and Restaurant Supplies", "1 gallon bleach"]);
+    const [head, row] = parse(buildExport("ledger", [b], tax).csv);
+    expect(row[head.indexOf("As printed")]).toBe("3 ea @ $15 for pack lettuce");
   });
 });

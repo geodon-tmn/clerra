@@ -20,6 +20,10 @@ export const Line = z.object({
   tax_code: TaxCode.nullable(),
   tax_amount: z.number().nullable(),
   confidence: z.number().min(0).max(1),
+  /** A plain description a person can scan: "2 lb fish", "3 packs lettuce" (POR-04). */
+  plain: z.string().nullable().optional(),
+  /** This line's account when it differs from the bill's, named exactly as in the chart (EXP-05). */
+  account: z.string().nullable().optional(),
 });
 export type Line = z.infer<typeof Line>;
 
@@ -56,6 +60,8 @@ export const Extraction = z.object({
   date_as_printed: z.string().nullable().optional(),
   /** Set when the date's day/month order was decided from the supplier's history (EXT-08). */
   date_order: z.object({ order: z.enum(["DMY", "MDY"]), basis: z.string(), changed: z.boolean() }).optional(),
+  /** How the account was set from the business's chart: matched, learned from the supplier, or not in the chart (EXP-05). */
+  account_status: z.enum(["matched", "learned", "unmatched"]).optional(),
   /** Set when the supplier was matched or suggested from the business's suppliers (EXT-07). */
   supplier_match: z
     .object({ read: z.string().nullable(), matched: z.string(), score: z.number(), how: z.enum(["name", "history"]), reasons: z.array(z.string()) })

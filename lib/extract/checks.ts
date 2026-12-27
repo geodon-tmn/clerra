@@ -14,7 +14,8 @@ export type Flag = {
     | "FUTURE_DATE"
     | "OLD_DATE"
     | "VAT_INFERRED"
-    | "SUPPLIER_GUESS";
+    | "SUPPLIER_GUESS"
+    | "ACCOUNT_NOT_IN_CHART";
   message: string;
   field?: string;
 };
@@ -99,6 +100,10 @@ export function runChecks(e: Extraction, today: Date = new Date()): Flag[] {
       if (i >= 0) flags.splice(i, 1);
     }
   }
+
+  // EXP-05: the account must be one of the business's own, or the import is rejected.
+  if (e.account_status === "unmatched")
+    flags.push({ code: "ACCOUNT_NOT_IN_CHART", field: "suggested_category", message: `${e.suggested_category.value ?? "The account"} isn't in the chart of accounts.` });
 
   // VAL-05: dates in the future or older than the allowed window.
   if (e.date.value) {

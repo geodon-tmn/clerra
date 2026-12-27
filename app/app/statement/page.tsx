@@ -9,7 +9,7 @@ import { listImported } from "@/lib/clients";
 import { inPeriod, periodLabel, periodQuery, pickPeriod, yearOptions } from "@/lib/months";
 
 const matches = (r: EntryRow, q: string) =>
-  [r.supplier, r.billNo, r.category, r.fileName, r.total?.toFixed(2), ...r.lines.map((l) => l.description)].some((v) => v && v.toLowerCase().includes(q));
+  [r.supplier, r.billNo, r.category, r.fileName, r.total?.toFixed(2), ...r.lines.flatMap((l) => [l.description, l.plain, l.account])].some((v) => v && v.toLowerCase().includes(q));
 
 /**
  * Purchase statement for a month, a year, or everything (POR-04): every bill, or every line item, with account, VAT and
@@ -39,7 +39,7 @@ export default async function Statement({ searchParams }: { searchParams: Promis
       busy(r) ? <span className="muted">Processing</span> : (
         <Cell id={r.id} field="date" kind="date" label="Bill date" value={r.dateIso} display={shortDay(billDate(r))} flag={f(r, "date") || (!r.date && !r.noDate)} editable={r.canEdit} noDateAllowed />
       ),
-    account: (r: EntryRow) => <Cell id={r.id} field="category" kind="account" label="Account" value={r.category} display={r.category} editable={r.canEdit} />,
+    account: (r: EntryRow) => <Cell id={r.id} field="category" kind="account" label="Account" value={r.category} display={r.category} flag={f(r, "category")} missing="Choose an account" editable={r.canEdit} />,
     money: (r: EntryRow, k: "subtotal" | "vat" | "total", label: string) => (
       <Cell id={r.id} field={k} kind="money" label={label} value={r[k]} display={r[k] === null ? null : amount(r[k])} flag={f(r, k) || (k === "total" && r[k] === null && !busy(r))} editable={r.canEdit} />
     ),
@@ -111,8 +111,19 @@ export default async function Statement({ searchParams }: { searchParams: Promis
                         <td>{i === 0 ? C.supplier(r) : <span className="muted">{r.supplier}</span>}</td>
                         <td className="nowrap">{i === 0 ? C.date(r) : <span className="muted">{shortDay(billDate(r))}</span>}</td>
                         <td className="nowrap">{due(r)}</td>
-                        <td>{l ? <Cell id={r.id} field="lineDescription" line={i} kind="text" label={`Item ${i + 1} description`} value={l.description} display={l.description || null} flag={flaggedLines && l.confidence < 0.85} missing="No description" editable={r.canEdit} /> : r.status.label === "Processing" ? <span className="muted">Being read</span> : <span className="attn missing">No items read</span>}</td>
-                        <td className="small">{i === 0 ? C.account(r) : <span className="muted">{r.category}</span>}</td>
+                        <td>
+                          {l ? (
+                            <>
+                              <Cell id={r.id} field="lineDescription" line={i} kind="text" label={`Item ${i + 1} description`} value={l.plain} display={l.plain || null} flag={flaggedLines && l.confidence < 0.85} missing="No description" editable={r.canEdit} />
+                              {l.description && l.description !== l.plain && <span className="printed" title="As printed on the receipt">{l.description}</span>}
+                            </>
+                          ) : r.status.label === "Processing" ? <span className="muted">Being read</span> : <span className="attn missing">No items read</span>}
+                        </td>
+                        <td className="small">
+                          {l ? (
+                            <Cell id={r.id} field="lineAccount" line={i} kind="account" label={`Item ${i + 1} account`} value={l.account ?? r.category} display={l.account ?? r.category} flag={!l.account && f(r, "category")} editable={r.canEdit} />
+                          ) : i === 0 ? C.account(r) : null}
+                        </td>
                         <td className="r num">{l ? <Cell id={r.id} field="lineAmount" line={i} kind="money" label={`Item ${i + 1} amount`} value={l.amount} display={l.amount === null ? null : amount(l.amount)} flag={flaggedLines && (l.amount === null || l.confidence < 0.85)} editable={r.canEdit} /> : C.money(r, "total", "Total")}</td>
                         <td>{l ? vatCodeLabel(l.taxCode) : ""}</td>
                         <td className="r num">{l ? (l.taxAmount === null ? (l.taxCode === "NO_VAT" ? "0.00" : "") : amount(l.taxAmount)) : C.money(r, "vat", "VAT")}</td>

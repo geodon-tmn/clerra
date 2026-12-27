@@ -17,6 +17,8 @@ const NAME_COLUMNS: Record<ImportKind, string[]> = {
   taxCodes: ["tax code", "tax name", "code", "name"],
 };
 const TYPE_COLUMNS = ["type", "account type", "detail type"];
+/** An account number in its own column; joined to the name the way QuickBooks lists it: "5000-2 Cost of Goods Sold:Food and Beverage Cost". */
+const NUMBER_COLUMNS = ["number", "account number", "account #", "account no", "account no.", "acct #", "acct no", "no.", "code", "account code"];
 const RATE_COLUMNS = ["rate", "tax rate", "%", "percentage"];
 
 const norm = (s: string) => s.replace(/^\uFEFF/, "").trim().toLowerCase().replace(/\s+/g, " ");
@@ -52,12 +54,14 @@ export function parseImport(text: string, kind: ImportKind): ImportResult {
   let body: string[][];
   let typeCol = -1;
   let rateCol = -1;
+  let numberCol = -1;
   let columns: string[] = [];
   if (headerAt >= 0) {
     const header = grid[headerAt].map(norm);
     columns = grid[headerAt];
     typeCol = header.findIndex((h) => TYPE_COLUMNS.includes(h));
     rateCol = header.findIndex((h) => RATE_COLUMNS.includes(h));
+    if (kind === "accounts") numberCol = header.findIndex((h, i) => i !== nameCol && NUMBER_COLUMNS.includes(h));
     body = grid.slice(headerAt + 1);
   } else {
     // No recognised header: a plain list, one name per line in the first column.
@@ -71,7 +75,9 @@ export function parseImport(text: string, kind: ImportKind): ImportResult {
   let duplicates = 0;
   let blank = 0;
   for (const r of body) {
-    const name = (r[nameCol] ?? "").trim();
+    let name = (r[nameCol] ?? "").trim();
+    const number = numberCol >= 0 ? (r[numberCol] ?? "").trim() : "";
+    if (name && number && !name.startsWith(number)) name = `${number} ${name}`;
     if (!name || /^total\b/i.test(name)) {
       blank++;
       continue;

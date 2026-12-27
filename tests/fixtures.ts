@@ -16,7 +16,7 @@ export const islandProduce = (): Extraction => ({
   subtotal: f(40),
   vat: f(7),
   total: f(47),
-  suggested_category: f("Food and beverage cost"),
+  suggested_category: f("Food Cost"),
   lines: [
     { description: "Tomatoes 3 lb", quantity: 3, unit: "lb", unit_price: 10, amount: 30, tax_code: "VAT_17_5", tax_amount: 5.25, confidence: 0.95 },
     { description: "Onions 2 lb", quantity: 2, unit: "lb", unit_price: 5, amount: 10, tax_code: "VAT_17_5", tax_amount: 1.75, confidence: 0.95 },

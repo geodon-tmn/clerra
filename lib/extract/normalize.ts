@@ -152,6 +152,8 @@ export function normalizeReply(input: unknown): unknown {
       tax_code: toTaxCode(l.tax_code ?? l.tax),
       tax_amount: toNumber(l.tax_amount),
       confidence: toConfidence(l.confidence, 0.7),
+      plain: str(l.plain ?? l.plain_description ?? l.simple_description),
+      account: str(l.account ?? l.account_name),
     })),
     notes: typeof v.notes === "string" ? v.notes : v.notes == null ? null : JSON.stringify(v.notes),
     adjustments: (() => {

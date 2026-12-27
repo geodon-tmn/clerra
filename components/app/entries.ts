@@ -15,6 +15,7 @@ const FIELDS_FOR: Record<string, (f: F) => string[]> = {
   VAT_RATE: () => ["vat"],
   FUTURE_DATE: () => ["date"],
   SUPPLIER_GUESS: () => ["supplier"],
+  ACCOUNT_NOT_IN_CHART: () => ["category"],
   OLD_DATE: () => ["date"],
   HANDWRITTEN: () => ["date", "total"],
 };
