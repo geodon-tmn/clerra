@@ -13,6 +13,7 @@ const PLANS = [
   { name: "Starter", price: 39, bills: 25, check: "Checked by a person when flagged" },
   { name: "Growth", price: 69, bills: 75, check: "Checked by a person when flagged", featured: true },
   { name: "Pro", price: 119, bills: 150, check: "Every bill checked by a person" },
+  { name: "Business", price: 199, bills: 300, check: "Every bill checked by a person" },
 ];
 
 const FAQS: [string, string][] = [
@@ -112,7 +113,7 @@ export default function Home() {
             </div>
           ))}
         </div>
-        <p className="site-sub center">More than 150 bills a month? <a href="#signup">Ask about volume pricing</a></p>
+        <p className="site-sub center">More than 300 bills a month? <a href="#signup">Ask about volume pricing</a></p>
       </section>
 
       <section id="faq" className="site-wrap site-section site-faq">

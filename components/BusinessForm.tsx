@@ -40,6 +40,7 @@ export function BusinessFields({ client, defaults }: { client?: Client; defaults
           <option value="starter">Starter: 25 documents a month</option>
           <option value="growth">Growth: 75 documents a month</option>
           <option value="pro">Pro: 150 documents a month</option>
+          <option value="business">Business: 300 documents a month</option>
         </select>
       </label>
       <label className="inline">
