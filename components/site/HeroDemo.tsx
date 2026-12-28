@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 const END = 12000;
 const MARKS = [0, 2000, 5000, 8000, 10000, END];
 
-/** The hero illustration: a receipt sent on WhatsApp becomes a checked bill. Starts on its final frame. */
+/** The hero illustration: a receipt sent from a phone becomes a checked bill. Starts on its final frame. */
 export function HeroDemo() {
   const [t, setT] = useState(END);
   const [paused, setPaused] = useState(true);
