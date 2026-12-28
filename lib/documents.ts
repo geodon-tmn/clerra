@@ -3,7 +3,7 @@ import { and, desc, eq, inArray, isNotNull, isNull, lt, ne, sql } from "drizzle-
 import type { Database } from "@/db";
 import { accounts, clients, documents, extractions, suppliers, users, type Document, type User } from "@/db/schema";
 import { normName, recogniseSupplier, type SupplierHistory } from "./extract/suppliers";
-import { applyDateOrder, type DateEvidence } from "./extract/date-order";
+import { applyDateOrder, learnOrder, type DateEvidence } from "./extract/date-order";
 import { applyAccounts, chartName, learnedAccount, plainLine } from "./extract/accounts";
 import { audit } from "./audit";
 import { canSeeClient, isStaffRole } from "./auth/core";
@@ -16,6 +16,9 @@ import type { Extraction, Line } from "./extract/schema";
 import { runChecks, type Flag } from "./extract/checks";
 import { z } from "zod";
 import { fileStore, sha256 } from "./files";
+import { applySupplierNames, applyWording, supplierKey, supplierTrust, trustFlags, wasCorrected, type TrustEvidence } from "./extract/lessons";
+import { activeLessons, learnFromCorrection } from "./learning";
+import { SETTINGS } from "./settings";
 
 export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
 
@@ -185,7 +188,7 @@ const summaryOf = (e: Extraction) => ({
 });
 
 /** Bump when the checks or the VAT working-out change: saved readings are re-checked, without calling the model. */
-export const CHECKS_VERSION = 6;
+export const CHECKS_VERSION = 7;
 /** Readings tried before a document is marked "Couldn't read". */
 export const MAX_ATTEMPTS = 3;
 const NO_MODEL = "Waiting for the AI model to be set up (ANTHROPIC_API_KEY and ANTHROPIC_MODEL in Secrets).";
@@ -258,7 +261,9 @@ export async function processDocument(db: Database, documentId: string, provider
   }
 
   const chart = await chartOf(db, doc.clientId);
-  const run = await runExtraction(provider, prepared, today, { accounts: chart });
+  // The business's latest corrections go with the document as examples (EXT-09).
+  const lessons = await activeLessons(db, doc.clientId, SETTINGS.lessonsInPrompt).catch(() => []);
+  const run = await runExtraction(provider, prepared, today, { accounts: chart, lessons });
   // After reading: supplier, date order and accounts from the business's own data (EXT-07, EXT-08,
   // EXP-05). The model's own reply stays in `raw`.
   if (run.extraction) {
@@ -305,13 +310,26 @@ export async function chartOf(db: Database, clientId: string) {
 export async function enrichReading(db: Database, doc: Pick<Document, "id" | "clientId">, reading: Extraction, flags: Flag[], today: Date) {
   try {
     const ctx = await supplierContext(db, doc.clientId, doc.id);
-    const recognised = recogniseSupplier(reading, ctx.names, ctx.history);
+    // A name this supplier printed before, as the business corrected it (EXT-09), then matching (EXT-07).
+    const named = applySupplierNames(reading, ctx.lessons);
+    const recognised = recogniseSupplier(named.extraction, ctx.names, ctx.history);
     const key = recognised.supplier.value ? normName(recognised.supplier.value) : "";
     const dated = key ? applyDateOrder(recognised, ctx.dates.get(key) ?? [], today) : recognised;
     const accounted = applyAccounts(dated, ctx.chart, key ? learnedAccount(ctx.accountsBySupplier.get(key) ?? []) : null);
-    if (accounted === reading) return { extraction: reading, flags };
+    // Lines this supplier printed before, worded as the business corrected them (EXT-09).
+    const worded = key ? applyWording(accounted, ctx.lessons.filter((l) => supplierKey(l.supplierName) === key)) : { extraction: accounted, applied: [] };
+    const applied = [...named.applied, ...worded.applied];
+    // A trusted supplier: fields read with fair confidence aren't flagged (EXT-09). Not on
+    // handwritten bills, and not when the supplier itself is only a guess.
+    const guessed = flags.some((f) => f.code === "SUPPLIER_GUESS") || (recognised.supplier_match?.how === "history");
+    const trusted = !!key && ctx.trusted.has(key) && !reading.handwritten && !guessed && recognised.supplier.confidence >= SETTINGS.trustedConfidence;
+    let extraction = worded.extraction;
+    if (extraction === reading && !trusted) return { extraction: reading, flags };
+    if (trusted || applied.length) extraction = { ...extraction, learned: { trusted, applied } };
     const mine = (f: { field?: string; code: string }) => f.field === "supplier" || f.field === "date" || f.code === "ACCOUNT_NOT_IN_CHART";
-    return { extraction: accounted, flags: [...flags.filter((f) => !mine(f)), ...runChecks(accounted, today).filter(mine)] };
+    let out = extraction === reading ? flags : [...flags.filter((f) => !mine(f)), ...runChecks(extraction, today).filter(mine)];
+    if (trusted) out = trustFlags(extraction, out, SETTINGS.trustedConfidence);
+    return { extraction, flags: out };
   } catch (e) {
     console.error("[reading] supplier, date and account steps skipped:", (e as Error).message);
     return { extraction: reading, flags };
@@ -319,6 +337,7 @@ export async function enrichReading(db: Database, doc: Pick<Document, "id" | "cl
 }
 
 export async function supplierContext(db: Database, clientId: string, excludeId?: string) {
+  const lessonRows = activeLessons(db, clientId).catch(() => []);
   const [list, chartRows, docs, runs] = await Promise.all([
     db.select({ name: suppliers.name }).from(suppliers).where(eq(suppliers.clientId, clientId)),
     db.select({ fullName: accounts.fullName }).from(accounts).where(eq(accounts.clientId, clientId)),
@@ -334,7 +353,9 @@ export async function supplierContext(db: Database, clientId: string, excludeId?
       .where(and(eq(extractions.clientId, clientId), isNotNull(extractions.result)))
       .orderBy(desc(extractions.createdAt))
       .limit(800),
+    activeLessons(db, clientId),
   ]);
+  const lessons = await lessonRows;
   const latest = new Map<string, Extraction>();
   for (const r of runs) if (!latest.has(r.documentId) && r.result) latest.set(r.documentId, r.result as Extraction);
   const history: SupplierHistory[] = docs
@@ -374,7 +395,71 @@ export async function supplierContext(db: Database, clientId: string, excludeId?
     const key = normName(d.supplierName);
     accountsBySupplier.set(key, [...(accountsBySupplier.get(key) ?? []), d.category]);
   }
-  return { names: list.map((s) => s.name), history, dates, chart, accountsBySupplier };
+  // Trust (EXT-09): each supplier's latest accepted bills, newest first, and whether the business
+  // had to change what was read on them.
+  const evidence = new Map<string, TrustEvidence[]>();
+  for (const d of docs) {
+    if (d.id === excludeId || !d.supplierName) continue;
+    const read = latest.get(d.id);
+    const entry = d.entry as Extraction | null;
+    const key = normName(d.supplierName);
+    const list = evidence.get(key) ?? [];
+    list.push({
+      // Accepted: someone said it looks right, it was exported, or they went through it.
+      accepted: !!(d.reviewedAt || d.exportedAt || entry),
+      corrected: wasCorrected(read, entry),
+      handwritten: !!(read?.handwritten || entry?.handwritten),
+    });
+    evidence.set(key, list);
+  }
+  const trusted = new Set<string>();
+  const streaks = new Map<string, number>();
+  for (const [key, list] of evidence) {
+    const t = supplierTrust(list, SETTINGS.trustAfterBills);
+    streaks.set(key, t.streak);
+    if (t.trusted) trusted.add(key);
+  }
+  return { names: list.map((s) => s.name), history, dates, chart, accountsBySupplier, lessons, trusted, streaks };
+}
+
+/** One supplier on the Learned page (EXT-09). */
+export type LearnedSupplier = {
+  name: string;
+  trusted: boolean;
+  /** Accepted bills in a row that needed no changes, newest first. */
+  streak: number;
+  dateOrder: "DMY" | "MDY" | null;
+  account: string | null;
+  lessons: { id: string; kind: "wording" | "supplier_name" | "number"; printed: string; readValue: string | null; corrected: string; times: number; updatedAt: Date }[];
+};
+
+/**
+ * Everything Clerra has learned for a business, by supplier (EXT-09): trust, the date order and
+ * account it uses, and the corrections it applies. Only the business's own data.
+ */
+export async function learnedOverview(db: Database, user: User, clientId: string): Promise<LearnedSupplier[]> {
+  if (!canSeeClient(user, clientId)) throw new Forbidden();
+  const { listLessons } = await import("./learning");
+  const [ctx, rows] = await Promise.all([supplierContext(db, clientId), listLessons(db, user, clientId)]);
+  const out = new Map<string, LearnedSupplier>();
+  const get = (key: string, name: string) => {
+    let s = out.get(key);
+    if (!s) {
+      const order = learnOrder(ctx.dates.get(key) ?? []);
+      s = { name, trusted: ctx.trusted.has(key), streak: ctx.streaks.get(key) ?? 0, dateOrder: order?.order ?? null, account: learnedAccount(ctx.accountsBySupplier.get(key) ?? []), lessons: [] };
+      out.set(key, s);
+    }
+    return s;
+  };
+  for (const r of rows) get(r.supplierKey, r.supplierName).lessons.push({ id: r.id, kind: r.kind, printed: r.printed, readValue: r.readValue, corrected: r.corrected, times: r.times, updatedAt: r.updatedAt });
+  // Suppliers with no corrections still show when something was learned about them.
+  for (const h of ctx.history) {
+    const key = normName(h.supplier);
+    if (out.has(key)) continue;
+    const s = get(key, h.supplier);
+    if (!s.trusted && !s.dateOrder && !s.account && !s.streak) out.delete(key);
+  }
+  return [...out.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /**
@@ -536,6 +621,7 @@ export async function updateEntry(db: Database, user: User, id: string, input: E
     .where(eq(documents.id, id))
     .returning();
   await audit(db, { userId: user.id, clientId: doc.clientId, objectType: "document", objectId: id, action: "edit", oldValue: before, newValue: entry });
+  await learnFromCorrection(db, user, doc, before, entry);
   return saved;
 }
 
@@ -628,6 +714,7 @@ export async function changeEntryField(db: Database, user: User, id: string, inp
     .where(eq(documents.id, id))
     .returning();
   await audit(db, { userId: user.id, clientId: doc.clientId, objectType: "document", objectId: id, action: confirm ? "confirm_field" : "edit_field", oldValue: before, newValue: { field: c.field, line: c.line ?? null, value: c.value ?? null, noDate: c.noDate ?? false } });
+  if (!confirm) await learnFromCorrection(db, user, doc, before, entry);
   return saved;
 }
 

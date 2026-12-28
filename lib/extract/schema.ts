@@ -66,6 +66,12 @@ export const Extraction = z.object({
   supplier_match: z
     .object({ read: z.string().nullable(), matched: z.string(), score: z.number(), how: z.enum(["name", "history"]), reasons: z.array(z.string()) })
     .optional(),
+  /**
+   * What Clerra applied from the business's own corrections (EXT-09): the supplier is trusted
+   * (recent bills needed no changes, so fields read with fair confidence aren't flagged), and
+   * which earlier corrections were used on this reading.
+   */
+  learned: z.object({ trusted: z.boolean(), applied: z.array(z.string()) }).optional(),
 });
 export type Extraction = z.infer<typeof Extraction>;
 
