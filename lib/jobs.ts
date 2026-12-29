@@ -1,4 +1,5 @@
 import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
+import { errorText } from "./errors";
 import { getDb } from "@/db";
 import { documents } from "@/db/schema";
 import { MAX_ATTEMPTS, processDocument, salvageFailed } from "./documents";
@@ -42,7 +43,7 @@ function pump() {
       try {
         await processDocument(await getDb(), id, extractionProvider());
       } catch (e) {
-        console.error(`[jobs] document ${id} failed:`, (e as Error).message);
+        console.error(`[jobs] document ${id} failed:`, errorText(e));
         try {
           const db = await getDb();
           await db.update(documents).set({ status: "failed", error: "Something went wrong while reading. Retry from the admin portal." }).where(eq(documents.id, id));
@@ -94,10 +95,10 @@ async function eraseDue() {
 /** Check for waiting documents every 30 seconds, from server start (see instrumentation.ts). */
 export function startWorker() {
   if (w.clerraWorker) return;
-  const tick = () => void resumeWaiting().catch((e) => console.error("[jobs] resume failed:", (e as Error).message));
+  const tick = () => void resumeWaiting().catch((e) => console.error("[jobs] resume failed:", errorText(e)));
   w.clerraWorker = setInterval(tick, 30_000);
   setTimeout(tick, 3_000);
-  const erase = () => void eraseDue().catch((e) => console.error("[erase] clean-up failed:", (e as Error).message));
+  const erase = () => void eraseDue().catch((e) => console.error("[erase] clean-up failed:", errorText(e)));
   w.clerraEraser ??= setInterval(erase, 6 * 3600_000);
   setTimeout(erase, 60_000);
 }

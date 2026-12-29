@@ -1,4 +1,5 @@
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { errorText } from "./errors";
 import type { Database } from "@/db";
 import { clients, supplierLessons, type SupplierLesson, type User } from "@/db/schema";
 import { audit } from "./audit";
@@ -46,7 +47,7 @@ export async function learnFromCorrection(db: Database, user: User, doc: { id: s
         });
     }
   } catch (e) {
-    console.error("[learning] correction not saved as a lesson:", (e as Error).message);
+    console.error("[learning] correction not saved as a lesson:", errorText(e));
   }
 }
 
