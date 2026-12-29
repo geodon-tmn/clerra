@@ -189,6 +189,8 @@ const summaryOf = (e: Extraction) => ({
 
 /** Bump when the checks or the VAT working-out change: saved readings are re-checked, without calling the model. */
 export const CHECKS_VERSION = 7;
+/** Longest a page waits for saved readings to be re-checked after an update; the rest follow on later visits. */
+const RECHECK_BUDGET_MS = 6000;
 /** Readings tried before a document is marked "Couldn't read". */
 export const MAX_ATTEMPTS = 3;
 const NO_MODEL = "Waiting for the AI model to be set up (ANTHROPIC_API_KEY and ANTHROPIC_MODEL in Secrets).";
@@ -307,9 +309,9 @@ export async function chartOf(db: Database, clientId: string) {
   return (await db.select({ fullName: accounts.fullName }).from(accounts).where(eq(accounts.clientId, clientId))).map((a) => a.fullName);
 }
 
-export async function enrichReading(db: Database, doc: Pick<Document, "id" | "clientId">, reading: Extraction, flags: Flag[], today: Date) {
+export async function enrichReading(db: Database, doc: Pick<Document, "id" | "clientId">, reading: Extraction, flags: Flag[], today: Date, known?: SupplierContext) {
   try {
-    const ctx = await supplierContext(db, doc.clientId, doc.id);
+    const ctx = known ?? (await supplierContext(db, doc.clientId, doc.id));
     // A name this supplier printed before, as the business corrected it (EXT-09), then matching (EXT-07).
     const named = applySupplierNames(reading, ctx.lessons);
     const recognised = recogniseSupplier(named.extraction, ctx.names, ctx.history);
@@ -335,6 +337,8 @@ export async function enrichReading(db: Database, doc: Pick<Document, "id" | "cl
     return { extraction: reading, flags };
   }
 }
+
+export type SupplierContext = Awaited<ReturnType<typeof supplierContext>>;
 
 export async function supplierContext(db: Database, clientId: string, excludeId?: string) {
   const lessonRows = activeLessons(db, clientId).catch(() => []);
@@ -400,17 +404,22 @@ export async function supplierContext(db: Database, clientId: string, excludeId?
   const evidence = new Map<string, TrustEvidence[]>();
   for (const d of docs) {
     if (d.id === excludeId || !d.supplierName) continue;
-    const read = latest.get(d.id);
-    const entry = d.entry as Extraction | null;
-    const key = normName(d.supplierName);
-    const list = evidence.get(key) ?? [];
-    list.push({
-      // Accepted: someone said it looks right, it was exported, or they went through it.
-      accepted: !!(d.reviewedAt || d.exportedAt || entry),
-      corrected: wasCorrected(read, entry),
-      handwritten: !!(read?.handwritten || entry?.handwritten),
-    });
-    evidence.set(key, list);
+    // A reading saved by an older version may lack fields: it then just doesn't count towards trust.
+    try {
+      const read = latest.get(d.id);
+      const entry = d.entry as Extraction | null;
+      const key = normName(d.supplierName);
+      const list = evidence.get(key) ?? [];
+      list.push({
+        // Accepted: someone said it looks right, it was exported, or they went through it.
+        accepted: !!(d.reviewedAt || d.exportedAt || entry),
+        corrected: wasCorrected(read, entry),
+        handwritten: !!(read?.handwritten || entry?.handwritten),
+      });
+      evidence.set(key, list);
+    } catch {
+      /* skip this document */
+    }
   }
   const trusted = new Set<string>();
   const streaks = new Map<string, number>();
@@ -466,11 +475,11 @@ export async function learnedOverview(db: Database, user: User, clientId: string
  * Re-run the current checks and VAT working-out on a document's saved reading, without calling
  * the model again. The saved model response is never changed (AUD-02).
  */
-export async function recheckDocument(db: Database, doc: Document) {
+export async function recheckDocument(db: Database, doc: Document, known?: SupplierContext) {
   if (doc.entry) {
     // The business's own entry: only bring its accounts in line with the chart.
-    const ctx = await supplierContext(db, doc.clientId, doc.id);
-    const entry = applyAccounts(doc.entry as Extraction, ctx.chart, null);
+    const chart = known?.chart ?? (await chartOf(db, doc.clientId).catch(() => []));
+    const entry = applyAccounts(doc.entry as Extraction, chart, null);
     if (entry !== doc.entry) await db.update(documents).set({ entry }).where(eq(documents.id, doc.id));
     return applyReading(db, doc, entry, checksForEntry(entry, doc.createdAt));
   }
@@ -487,7 +496,7 @@ export async function recheckDocument(db: Database, doc: Document) {
     return null;
   }
   const finished = finishExtraction(parsed.data, doc.createdAt);
-  const { extraction, flags } = await enrichReading(db, doc, finished.extraction, finished.flags, doc.createdAt);
+  const { extraction, flags } = await enrichReading(db, doc, finished.extraction, finished.flags, doc.createdAt, known);
   return applyReading(db, doc, extraction, flags);
 }
 
@@ -908,10 +917,26 @@ export async function listEntries(db: Database, user: User, clientId: string, op
     .orderBy(desc(documents.createdAt))
     .limit(opts.limit ?? 1000);
   // Readings checked by an older version of the checks are re-checked (oldest first, so duplicates point back in time).
+  // Never let this hold up the page (NFR-01): the business's history is loaded once for all of
+  // them, each gets a few seconds' share at most, and whatever isn't done is picked up on the next
+  // visit. A document that can't be re-checked keeps its earlier checks.
   const stale = docs.filter((d) => d.status === "checking" && d.checksVersion < CHECKS_VERSION).reverse();
-  for (const d of stale) {
-    const patch = await recheckDocument(db, d);
-    if (patch) Object.assign(d, patch);
+  if (stale.length) {
+    const started = Date.now();
+    const ctx = await supplierContext(db, clientId).catch((e) => {
+      console.error("[recheck] history not loaded:", (e as Error).message);
+      return undefined;
+    });
+    for (const d of stale) {
+      if (Date.now() - started > RECHECK_BUDGET_MS) break;
+      try {
+        const patch = await recheckDocument(db, d, ctx);
+        if (patch) Object.assign(d, patch);
+      } catch (e) {
+        console.error(`[recheck] ${d.id} kept its earlier checks:`, (e as Error).message);
+        await db.update(documents).set({ checksVersion: CHECKS_VERSION }).where(eq(documents.id, d.id)).catch(() => undefined);
+      }
+    }
   }
   const ids = docs.filter((d) => d.status === "checking").map((d) => d.id);
   const latest = new Map<string, Extraction>();

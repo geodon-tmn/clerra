@@ -91,3 +91,12 @@ describe("trusting a supplier", () => {
     expect(wasCorrected(read, null)).toBe(false);
   });
 });
+
+describe("older saved readings", () => {
+  it("count a missing field as blank instead of failing", () => {
+    const partial = { supplier: { value: "Island Produce", confidence: 1 } } as never;
+    expect(() => wasCorrected(partial, islandProduce())).not.toThrow();
+    expect(wasCorrected(partial, islandProduce())).toBe(true);
+    expect(wasCorrected(islandProduce(), partial)).toBe(true);
+  });
+});

@@ -652,3 +652,40 @@ describe("learning from corrections (EXT-09)", () => {
     expect((await db.select().from(auditLog)).some((a) => a.objectType === "supplier_lesson" && a.action === "remove")).toBe(true);
   });
 });
+
+describe("re-checks after an update never break the page (NFR-01)", () => {
+  it("lists entries when an older saved reading lacks fields, and when a business entry is in an older shape", async () => {
+    const { listEntries, CHECKS_VERSION } = await import("@/lib/documents");
+    const { eq } = await import("drizzle-orm");
+    const a = await acceptUpload(db, owner, { name: "old1.png", bytes: Buffer.concat([png, Buffer.from([1])]) });
+    const b = await acceptUpload(db, owner, { name: "old2.png", bytes: Buffer.concat([png, Buffer.from([2])]) });
+    await processDocument(db, a.id, fake(islandProduce()), today);
+    await processDocument(db, b.id, fake(islandProduce()), today);
+    // Saved by an older version: no bill number, no lines; an entry with no lines either.
+    const old = { ...islandProduce() } as Record<string, unknown>;
+    delete old.bill_no;
+    delete old.lines;
+    await db.update(extractions).set({ result: old as never }).where(eq(extractions.documentId, a.id));
+    await db.update(documents).set({ entry: old as never, checksVersion: 1 }).where(eq(documents.id, b.id));
+    await db.update(documents).set({ checksVersion: 1 }).where(eq(documents.id, a.id));
+    const entries = await listEntries(db, owner, clientId);
+    expect(entries.map((e) => e.id).sort()).toEqual([a.id, b.id].sort());
+    const [row] = await db.select().from(documents).where(eq(documents.id, b.id));
+    expect(row.checksVersion).toBe(CHECKS_VERSION);
+  });
+
+  it("re-checks many saved readings in one visit by loading the business's history once", async () => {
+    const { listEntries, CHECKS_VERSION } = await import("@/lib/documents");
+    const { eq } = await import("drizzle-orm");
+    for (let n = 1; n <= 30; n++) {
+      const d = await acceptUpload(db, owner, { name: `m${n}.png`, bytes: Buffer.concat([png, Buffer.from([n, 7])]) });
+      await processDocument(db, d.id, fake({ ...islandProduce(), bill_no: { value: String(500 + n), confidence: 0.97 } }), today);
+    }
+    await db.update(documents).set({ checksVersion: 1 }).where(eq(documents.clientId, clientId));
+    const started = Date.now();
+    await listEntries(db, owner, clientId);
+    expect(Date.now() - started).toBeLessThan(10_000);
+    const rows = await db.select({ v: documents.checksVersion }).from(documents).where(eq(documents.clientId, clientId));
+    expect(rows.every((r) => r.v === CHECKS_VERSION)).toBe(true);
+  });
+});
