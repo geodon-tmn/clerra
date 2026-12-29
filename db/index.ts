@@ -72,6 +72,8 @@ export async function migrateDb(db: DB) {
     const { migrate } = await import("drizzle-orm/pglite/migrator");
     await migrate(db, { migrationsFolder: migrationsFolder() });
   }
+  const { repairSchema } = await import("./repair");
+  await repairSchema(db as never, migrationsFolder());
 }
 
 /** A fresh in-memory database for tests. */
