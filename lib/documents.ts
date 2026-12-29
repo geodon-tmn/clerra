@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { errorText } from "./errors";
 import { and, desc, eq, inArray, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
 import type { Database } from "@/db";
 import { accounts, clients, documents, extractions, suppliers, users, type Document, type User } from "@/db/schema";
@@ -333,7 +334,7 @@ export async function enrichReading(db: Database, doc: Pick<Document, "id" | "cl
     if (trusted) out = trustFlags(extraction, out, SETTINGS.trustedConfidence);
     return { extraction, flags: out };
   } catch (e) {
-    console.error("[reading] supplier, date and account steps skipped:", (e as Error).message);
+    console.error("[reading] supplier, date and account steps skipped:", errorText(e));
     return { extraction: reading, flags };
   }
 }
@@ -924,7 +925,7 @@ export async function listEntries(db: Database, user: User, clientId: string, op
   if (stale.length) {
     const started = Date.now();
     const ctx = await supplierContext(db, clientId).catch((e) => {
-      console.error("[recheck] history not loaded:", (e as Error).message);
+      console.error("[recheck] history not loaded:", errorText(e));
       return undefined;
     });
     for (const d of stale) {
@@ -933,7 +934,7 @@ export async function listEntries(db: Database, user: User, clientId: string, op
         const patch = await recheckDocument(db, d, ctx);
         if (patch) Object.assign(d, patch);
       } catch (e) {
-        console.error(`[recheck] ${d.id} kept its earlier checks:`, (e as Error).message);
+        console.error(`[recheck] ${d.id} kept its earlier checks:`, errorText(e));
         await db.update(documents).set({ checksVersion: CHECKS_VERSION }).where(eq(documents.id, d.id)).catch(() => undefined);
       }
     }

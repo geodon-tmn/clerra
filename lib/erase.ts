@@ -1,4 +1,5 @@
 import { and, eq, inArray, isNotNull, lt, or, sql } from "drizzle-orm";
+import { errorText } from "./errors";
 import type { Database } from "@/db";
 import { auditLog, clients, documents, extractions, leads, users, type User } from "@/db/schema";
 import { audit } from "./audit";
@@ -112,7 +113,7 @@ export async function eraseExpired(db: Database, now = new Date()) {
       await eraseClientData(db, c.id, null, `Account closed more than ${LEGAL.closedAccountDays} days ago`);
       erased++;
     } catch (e) {
-      console.error(`[erase] business ${c.id} not erased yet:`, (e as Error).message);
+      console.error(`[erase] business ${c.id} not erased yet:`, errorText(e));
     }
   }
   const leadCutoff = new Date(now);
