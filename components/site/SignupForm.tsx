@@ -44,7 +44,11 @@ export function SignupForm({ books, volumes }: { books: Opt; volumes: Opt }) {
         </select>{err("receiptsPerMonth")}
       </label>
       <label className="site-hp" aria-hidden="true">Website<input name="website" tabIndex={-1} autoComplete="off" data-lpignore="true" data-1p-ignore="true" /></label>
-      <p className="site-form-note">We&rsquo;ll use these details only to reply about Clerra. See our <a href="/privacy">Privacy statement</a>.</p>
+      <label className="site-consent">
+        <input type="checkbox" name="acceptTerms" required defaultChecked={v.acceptTerms === "on"} {...a("acceptTerms")} />
+        <span>I&rsquo;ve read and accept the <a href="/terms" target="_blank">Terms</a> and <a href="/privacy" target="_blank">Privacy statement</a>, including data being stored in the United States.</span>
+      </label>
+      {err("acceptTerms")}
       <button type="submit" className="site-btn" disabled={pending}>{pending ? "Sending…" : "Start free →"}</button>
     </form>
   );

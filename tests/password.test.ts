@@ -41,16 +41,18 @@ describe("passwords (POR-01)", () => {
     const r = await signInWithPassword(db, "DANA@bay.test", ` ${code.toLowerCase().replace("-", " ")} `, env);
     expect(r?.kind).toBe("choose");
     if (r?.kind !== "choose") return;
-    expect(await choosePassword(db, r.token, "bistro on bay street", "bistro on bay streeT")).toEqual({ error: "The two passwords don't match." });
-    expect(await choosePassword(db, r.token, "short", "short")).toHaveProperty("error");
-    const done = await choosePassword(db, r.token, "bistro on bay street", "bistro on bay street");
+    expect(await choosePassword(db, r.token, "bistro on bay street", "bistro on bay streeT", true)).toEqual({ error: "The two passwords don't match." });
+    expect(await choosePassword(db, r.token, "short", "short", true)).toHaveProperty("error");
+    // Without ticking the Terms and Privacy box, nothing is saved (WEB-05).
+    expect(await choosePassword(db, r.token, "bistro on bay street", "bistro on bay street", false)).toHaveProperty("error");
+    const done = await choosePassword(db, r.token, "bistro on bay street", "bistro on bay street", true);
     expect("sessionToken" in done && (await userForSession(db, done.sessionToken))?.id).toBe(person.id);
     // Saving the password records which Terms and Privacy statement the person accepted (WEB-05).
     const accepted = await userForSession(db, (done as { sessionToken: string }).sessionToken);
     const { LEGAL } = await import("@/lib/legal");
     expect(accepted?.termsVersion).toBe(LEGAL.VERSION);
     expect(accepted?.termsAcceptedAt).toBeInstanceOf(Date);
-    expect(await choosePassword(db, r.token, "another long one", "another long one")).toEqual({ error: "expired" }); // token used
+    expect(await choosePassword(db, r.token, "another long one", "another long one", true)).toEqual({ error: "expired" }); // token used
     expect(await signInWithPassword(db, "dana@bay.test", code, env)).toBeNull(); // code used up
     const again = await signInWithPassword(db, "dana@bay.test", "bistro on bay street", env);
     expect(again?.kind).toBe("session");
@@ -59,7 +61,7 @@ describe("passwords (POR-01)", () => {
   it("a reset clears the password, signs them out, and works the same way", async () => {
     const r = await signInWithPassword(db, "dana@bay.test", await issueSetupCode(db, person.id), env);
     if (r?.kind !== "choose") throw new Error("expected choose");
-    const s = await choosePassword(db, r.token, "bistro on bay street", "bistro on bay street");
+    const s = await choosePassword(db, r.token, "bistro on bay street", "bistro on bay street", true);
     if (!("sessionToken" in s)) throw new Error("expected session");
     const code = await newSetupCodeFor(db, admin, clientId, person.id);
     expect(await userForSession(db, s.sessionToken)).toBeNull();

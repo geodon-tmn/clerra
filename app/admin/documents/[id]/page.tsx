@@ -7,13 +7,13 @@ import { requireUser } from "@/lib/auth";
 import { getClient } from "@/lib/clients";
 import { getDocument, listExtractions } from "@/lib/documents";
 import type { Extraction } from "@/lib/extract/schema";
-import { remove, restore, retry } from "../actions";
+import { erase, remove, restore, retry } from "../actions";
 
 /** One document for Clerra staff: the original, what the model read, flags and every run (EXT-05). */
-export default async function AdminDocument({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string }> }) {
+export default async function AdminDocument({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; error?: string }> }) {
   const user = await requireUser(["admin", "reviewer"]);
   const { id } = await params;
-  const { ok } = await searchParams;
+  const { ok, error } = await searchParams;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const db = await getDb();
   const doc = await getDocument(db, user, id);
@@ -35,7 +35,7 @@ export default async function AdminDocument({ params, searchParams }: { params: 
           <form action={remove.bind(null, doc.id)}><button type="submit" className="btn btn-danger-quiet">Delete</button></form>
         )}
       </div>
-      <Notices ok={ok} error={doc.status === "failed" ? doc.error ?? "Reading failed." : undefined} />
+      <Notices ok={ok} error={error ?? (doc.status === "failed" ? doc.error ?? "Reading failed." : undefined)} />
       {doc.deletedAt && (
         <div className="notice notice-warn row-between" role="status">
           <span>
@@ -43,6 +43,19 @@ export default async function AdminDocument({ params, searchParams }: { params: 
           </span>
           {user.role === "admin" && <form action={restore.bind(null, doc.id)}><button type="submit" className="btn">Restore</button></form>}
         </div>
+      )}
+      {doc.deletedAt && user.role === "admin" && (
+        <details className="card danger-zone">
+          <summary>Erase permanently</summary>
+          <form action={erase.bind(null, doc.id, doc.clientId)} className="form" style={{ marginTop: 12 }}>
+            <p className="muted small" style={{ margin: 0 }}>Only when the business asks for it to be erased. The original file, its previews, every reading and the entry are removed for good, and can&rsquo;t be restored. The audit log keeps only that it was erased, by you, and why.</p>
+            <label>
+              <span>Why it&rsquo;s being erased</span>
+              <input name="reason" required placeholder="e.g. Owner asked by email on 29 Dec" autoComplete="off" />
+            </label>
+            <button type="submit" className="btn btn-danger">Erase this document</button>
+          </form>
+        </details>
       )}
       <div className="doc-detail">
         <section className="card doc-view" aria-label="Original">

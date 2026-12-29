@@ -82,7 +82,14 @@ export async function resumeWaiting() {
   enqueue(...rows.map((r) => r.id));
 }
 
-const w = globalThis as unknown as { clerraWorker?: ReturnType<typeof setInterval> };
+const w = globalThis as unknown as { clerraWorker?: ReturnType<typeof setInterval>; clerraEraser?: ReturnType<typeof setInterval> };
+
+/** Erase closed accounts and old sign-up requests when they fall due (WEB-05). */
+async function eraseDue() {
+  const { eraseExpired } = await import("./erase");
+  const r = await eraseExpired(await getDb());
+  if (r.businesses || r.signups) console.log(`[erase] erased ${r.businesses} closed business(es) and ${r.signups} old sign-up request(s)`);
+}
 
 /** Check for waiting documents every 30 seconds, from server start (see instrumentation.ts). */
 export function startWorker() {
@@ -90,6 +97,9 @@ export function startWorker() {
   const tick = () => void resumeWaiting().catch((e) => console.error("[jobs] resume failed:", (e as Error).message));
   w.clerraWorker = setInterval(tick, 30_000);
   setTimeout(tick, 3_000);
+  const erase = () => void eraseDue().catch((e) => console.error("[erase] clean-up failed:", (e as Error).message));
+  w.clerraEraser ??= setInterval(erase, 6 * 3600_000);
+  setTimeout(erase, 60_000);
 }
 
 /** For tests: wait until the queue is empty. */

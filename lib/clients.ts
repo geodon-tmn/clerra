@@ -276,7 +276,7 @@ export async function deleteClient(db: Database, user: User, clientId: string, c
   if (c.status === "active") throw new Error("Pause the business before deleting it.");
   if (confirmName.trim() !== c.name.trim()) throw new Error("Type the business name exactly to confirm.");
   const [docs] = await db.select({ n: count() }).from(documents).where(eq(documents.clientId, clientId));
-  if (docs.n > 0) throw new Error(`This business has ${docs.n} ${docs.n === 1 ? "document" : "documents"}. Originals are kept, so it can't be deleted: pause it instead.`);
+  if (docs.n > 0) throw new Error(`This business has ${docs.n} ${docs.n === 1 ? "document" : "documents"}. Close the account or erase it instead.`);
   const people = await db.select({ name: users.name, email: users.email, role: users.role }).from(users).where(eq(users.clientId, clientId));
   await db.delete(clients).where(eq(clients.id, clientId));
   await audit(db, { userId: user.id, clientId, objectType: "client", objectId: clientId, action: "delete", oldValue: { ...c, people } });

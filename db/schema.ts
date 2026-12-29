@@ -26,6 +26,8 @@ export const clients = pgTable("clients", {
   plan: plan("plan"),
   /** Clerra fixes documents that need attention for this business (outsourced review). Set by an admin. */
   managedReview: boolean("managed_review").notNull().default(false),
+  /** When the account was closed. Its data is permanently erased after LEGAL.closedAccountDays (WEB-05). */
+  closedAt: timestamp("closed_at", { withTimezone: true }),
   createdAt: created(),
   updatedAt: updated(),
 });
@@ -164,6 +166,9 @@ export const leads = pgTable(
     booksUsed: text("books_used").notNull(),
     receiptsPerMonth: text("receipts_per_month").notNull(),
     status: leadStatus("status").notNull().default("new"),
+    /** Which version of the Terms and Privacy statement the person accepted when asking to sign up (WEB-05). */
+    termsVersion: text("terms_version"),
+    termsAcceptedAt: timestamp("terms_accepted_at", { withTimezone: true }),
     clientId: uuid("client_id").references(() => clients.id, { onDelete: "set null" }),
     createdAt: created(),
     updatedAt: updated(),

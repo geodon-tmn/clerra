@@ -14,6 +14,8 @@ export interface FileStore {
   readonly kind: "object-storage" | "disk";
   put(key: string, bytes: Buffer): Promise<void>;
   get(key: string): Promise<Buffer>;
+  /** Permanently remove a file, for erasure only (WEB-05). A key that isn't there is fine. */
+  remove(key: string): Promise<void>;
 }
 
 export const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
@@ -35,6 +37,9 @@ class DiskStore implements FileStore {
   async get(key: string) {
     return fs.readFile(this.file(key));
   }
+  async remove(key: string) {
+    await fs.rm(this.file(key), { force: true });
+  }
 }
 
 class ReplitStore implements FileStore {
@@ -54,6 +59,13 @@ class ReplitStore implements FileStore {
     const res = await (await this.client).downloadAsBytes(key);
     if (!res.ok) throw new Error(`Object Storage download failed: ${res.error.message}`);
     return res.value[0];
+  }
+  async remove(key: string) {
+    const c = await this.client;
+    const exists = await c.exists(key);
+    if (!exists.ok || !exists.value) return;
+    const res = await c.delete(key);
+    if (!res.ok) throw new Error(`Object Storage delete failed: ${res.error.message}`);
   }
 }
 
@@ -87,6 +99,9 @@ export function memoryStore(): FileStore {
       const b = m.get(key);
       if (!b) throw new Error("Not found");
       return Buffer.from(b);
+    },
+    async remove(key) {
+      m.delete(key);
     },
   };
 }

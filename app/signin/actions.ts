@@ -3,8 +3,8 @@
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { getDb } from "@/db";
-import { setSessionCookieFromAction } from "@/lib/auth";
-import { choosePassword, createLoginToken, homeFor, signInWithPassword } from "@/lib/auth/core";
+import { requireUser, setSessionCookieFromAction } from "@/lib/auth";
+import { acceptTerms, choosePassword, createLoginToken, homeFor, signInWithPassword } from "@/lib/auth/core";
 import { sendSignInLink } from "@/lib/email";
 import { baseUrl } from "@/lib/url";
 
@@ -24,7 +24,7 @@ export async function signIn(formData: FormData) {
 
 /** Save the new password and sign in. */
 export async function saveNewPassword(token: string, formData: FormData) {
-  const r = await choosePassword(await getDb(), token, String(formData.get("password") ?? ""), String(formData.get("confirm") ?? ""));
+  const r = await choosePassword(await getDb(), token, String(formData.get("password") ?? ""), String(formData.get("confirm") ?? ""), formData.get("acceptTerms") === "on");
   if ("error" in r) {
     if (r.error === "expired") redirect("/signin?error=expired");
     redirect(`/signin/new-password?token=${encodeURIComponent(token)}&error=${encodeURIComponent(String(r.error))}`);
@@ -40,4 +40,12 @@ export async function requestLink(formData: FormData) {
   const created = await createLoginToken(await getDb(), email.data);
   if (created) await sendSignInLink(email.data, `${await baseUrl()}/auth/verify?token=${created.token}`);
   redirect("/signin?sent=1");
+}
+
+/** Accept the current Terms and Privacy statement (WEB-05). */
+export async function agreeToTerms(formData: FormData) {
+  const user = await requireUser();
+  if (formData.get("acceptTerms") !== "on") redirect(`/signin/accept-terms?error=${encodeURIComponent("Please tick the box to accept the Terms and Privacy statement.")}`);
+  await acceptTerms(await getDb(), user.id);
+  redirect(homeFor(user.role));
 }

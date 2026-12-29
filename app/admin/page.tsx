@@ -11,10 +11,10 @@ const STATUS: Record<string, { label: string; cls: string }> = {
 const BOOKS: Record<string, string> = { qbo: "QuickBooks Online", qbd: "QuickBooks Desktop", zoho: "Zoho Books", csv: "CSV", xlsx: "Excel" };
 
 /** Business list with status and counts (ADM-06). */
-export default async function Businesses({ searchParams }: { searchParams: Promise<{ deleted?: string }> }) {
+export default async function Businesses({ searchParams }: { searchParams: Promise<{ deleted?: string; erased?: string }> }) {
   const user = await requireUser(["admin", "reviewer"]);
   const list = await listClients(await getDb(), user);
-  const { deleted } = await searchParams;
+  const { deleted, erased } = await searchParams;
   return (
     <>
       <div className="row-between">
@@ -22,6 +22,7 @@ export default async function Businesses({ searchParams }: { searchParams: Promi
         {user.role === "admin" && <Link href="/admin/businesses/new" className="btn btn-primary">Enrol a business</Link>}
       </div>
       {deleted && <div className="notice notice-ok" role="status">Business deleted.</div>}
+      {erased !== undefined && <div className="notice notice-ok" role="status">Business erased permanently, with its {erased} {erased === "1" ? "document" : "documents"}, people and lists.</div>}
       {list.length === 0 ? (
         <div className="card empty">
           <p style={{ margin: "0 0 12px" }}>No businesses yet.</p>

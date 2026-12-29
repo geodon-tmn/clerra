@@ -147,9 +147,10 @@ export async function userForChooseToken(db: Database, token: string) {
 }
 
 /** Save the password they chose, use up the token and the setup code, and sign them in. */
-export async function choosePassword(db: Database, token: string, password: string, confirm: string) {
+export async function choosePassword(db: Database, token: string, password: string, confirm: string, acceptedTerms: boolean) {
   const user = await userForChooseToken(db, token);
   if (!user) return { error: "expired" as const };
+  if (!acceptedTerms) return { error: "Please read and accept the Terms and Privacy statement to continue." };
   if (password !== confirm) return { error: "The two passwords don't match." };
   const problem = passwordProblem(password, user.email);
   if (problem) return { error: problem };
@@ -158,6 +159,14 @@ export async function choosePassword(db: Database, token: string, password: stri
   // Saving the password is where the person accepts the Terms and Privacy statement (WEB-05).
   await db.update(users).set({ passwordHash: await hashPassword(password), setupCodeHash: null, setupCodeExpiresAt: null, termsVersion: LEGAL.VERSION, termsAcceptedAt: new Date() }).where(eq(users.id, user.id));
   return { sessionToken: result.sessionToken, user: result.user };
+}
+
+/** Has the person accepted the current Terms and Privacy statement? (WEB-05) */
+export const acceptedCurrentTerms = (user: Pick<User, "termsVersion">) => user.termsVersion === LEGAL.VERSION;
+
+/** Record that the person accepted the current Terms and Privacy statement (WEB-05). */
+export async function acceptTerms(db: Database, userId: string) {
+  await db.update(users).set({ termsVersion: LEGAL.VERSION, termsAcceptedAt: new Date() }).where(eq(users.id, userId));
 }
 
 export async function userForSession(db: Database, sessionToken: string | undefined): Promise<User | null> {

@@ -1,3 +1,4 @@
+import { LEGAL } from "./legal";
 import { desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import type { Database } from "@/db";
@@ -38,6 +39,8 @@ export const LeadInput = z.object({
     .refine((v) => v === "" || /^\+?\d{7,15}$/.test(v), "Enter a WhatsApp number with country code, e.g. +1 246 555 0123"),
   booksUsed: z.enum(keys(BOOKS_OPTIONS), { error: "Choose the books you use" }),
   receiptsPerMonth: z.enum(keys(VOLUME_OPTIONS), { error: "Choose roughly how many receipts" }),
+  /** They ticked that they read and accept the Terms and Privacy statement (WEB-05). */
+  acceptTerms: z.literal("on", { error: "Please read and accept the Terms and Privacy statement" }),
 });
 export type LeadInput = z.infer<typeof LeadInput>;
 
@@ -45,7 +48,7 @@ export type LeadInput = z.infer<typeof LeadInput>;
 export async function submitLead(db: Database, input: LeadInput): Promise<Lead> {
   const [lead] = await db
     .insert(leads)
-    .values({ ...input, whatsappNumber: input.whatsappNumber || null })
+    .values({ ...(({ acceptTerms: _, ...rest }) => rest)(input), whatsappNumber: input.whatsappNumber || null, termsVersion: LEGAL.VERSION, termsAcceptedAt: new Date() })
     .returning();
   await audit(db, { userId: null, objectType: "lead", objectId: lead.id, action: "created", newValue: input });
   const admin = process.env.ADMIN_EMAIL?.trim();

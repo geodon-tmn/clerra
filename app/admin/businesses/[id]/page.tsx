@@ -6,10 +6,12 @@ import { BusinessFields, Notices } from "@/components/BusinessForm";
 import { requireUser } from "@/lib/auth";
 import { getClient, listImported, listPeople, readiness } from "@/lib/clients";
 import { countDocuments, entryStatus, listEntries } from "@/lib/documents";
+import { eraseDate } from "@/lib/erase";
 import type { ImportKind } from "@/lib/imports";
+import { LEGAL } from "@/lib/legal";
 import { STARTER_KINDS } from "@/lib/starter-chart";
 import {
-  addBusinessPerson, addStarterChart, addStarterVat, clearBusinessList, deleteBusiness, importBusinessList, removeBusinessPerson, saveBusiness, setBusinessStatus,
+  addBusinessPerson, addStarterChart, addStarterVat, clearBusinessList, closeBusiness, deleteBusiness, eraseBusiness, reopenBusiness, importBusinessList, removeBusinessPerson, saveBusiness, setBusinessStatus,
 } from "../actions";
 
 const STEPS = [
@@ -119,26 +121,61 @@ export default async function Business({ params, searchParams }: { params: Promi
         ) : (
           <div className="card">Only an admin can change business details.</div>
         )}
-      {isAdmin && (
+      {isAdmin && docCount === 0 && client.status !== "active" && !client.closedAt && (
         <section className="card form danger-zone" style={{ alignSelf: "start" }} aria-labelledby="delete-h">
           <h2 id="delete-h">Delete this business</h2>
-          {docCount > 0 ? (
-            <p className="muted small" style={{ margin: 0 }}>This business has sent {docCount} {docCount === 1 ? "document" : "documents"}. Originals are always kept, so it can&rsquo;t be deleted. Pause it on the Finish step instead.</p>
-          ) : client.status === "active" ? (
-            <p className="muted small" style={{ margin: 0 }}>This business is active. Pause it on the Finish step before you can delete it.</p>
-          ) : (
-            <form action={deleteBusiness.bind(null, id)} className="form">
-              <p className="muted small" style={{ margin: 0 }}>
-                Removes {client.name}
-                {people.length > 0 ? `, its ${people.length} ${people.length === 1 ? "person" : "people"} (they can no longer sign in),` : ""} and its supplier list, accounts and tax codes. This can&rsquo;t be undone.
+          <form action={deleteBusiness.bind(null, id)} className="form">
+            <p className="muted small" style={{ margin: 0 }}>
+              Removes {client.name}
+              {people.length > 0 ? `, its ${people.length} ${people.length === 1 ? "person" : "people"} (they can no longer sign in),` : ""} and its supplier list, accounts and tax codes. This can&rsquo;t be undone.
+            </p>
+            <label>
+              <span>Type <strong>{client.name}</strong> to confirm</span>
+              <input name="confirmName" required autoComplete="off" data-lpignore="true" data-1p-ignore="true" />
+            </label>
+            <button type="submit" className="btn btn-danger">Delete business</button>
+          </form>
+        </section>
+      )}
+      {isAdmin && docCount > 0 && (
+        <section className="card form danger-zone" style={{ alignSelf: "start" }} aria-labelledby="close-h">
+          <h2 id="close-h">Close or erase this account</h2>
+          {client.closedAt ? (
+            <>
+              <p style={{ margin: 0 }}>
+                <strong>Closed on {client.closedAt.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "America/Barbados" })}.</strong>{" "}
+                Everything will be erased permanently on {eraseDate(client.closedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "America/Barbados" })}. Until then they can sign in to download their exports.
               </p>
+              <form action={reopenBusiness.bind(null, id)}><button type="submit" className="btn">Reopen account</button></form>
+            </>
+          ) : (
+            <form action={closeBusiness.bind(null, id)} className="form">
+              <p className="muted small" style={{ margin: 0 }}>Closing pauses the business. Its documents, entries and people are erased permanently {LEGAL.closedAccountDays} days later, as the privacy statement promises. Reopen any time before then to keep everything.</p>
+              <button type="submit" className="btn btn-danger-quiet">Close account</button>
+            </form>
+          )}
+          <details style={{ marginTop: 8 }}>
+            <summary>Erase everything now</summary>
+            <form action={eraseBusiness.bind(null, id)} className="form" style={{ marginTop: 12 }}>
+              <p className="muted small" style={{ margin: 0 }}>
+                Only when the business asks for its data to be erased. Removes {client.name}, its {docCount} {docCount === 1 ? "document" : "documents"} with every file and reading, its entries, {people.length} {people.length === 1 ? "person" : "people"}, supplier list, accounts, tax codes and what Clerra learned. The audit log keeps only that it was erased, by you, and why. This can&rsquo;t be undone: make sure they have downloaded their exports.
+              </p>
+              <label>
+                <span>Why it&rsquo;s being erased</span>
+                <input name="reason" required placeholder="e.g. Owner asked by email on 29 Dec" autoComplete="off" />
+              </label>
               <label>
                 <span>Type <strong>{client.name}</strong> to confirm</span>
                 <input name="confirmName" required autoComplete="off" data-lpignore="true" data-1p-ignore="true" />
               </label>
-              <button type="submit" className="btn btn-danger">Delete business</button>
+              <button type="submit" className="btn btn-danger">Erase everything permanently</button>
             </form>
-          )}
+          </details>
+        </section>
+      )}
+      {isAdmin && docCount === 0 && client.status === "active" && (
+        <section className="card danger-zone" style={{ alignSelf: "start" }}>
+          <p className="muted small" style={{ margin: 0 }}>This business is active. Pause it on the Finish step before you can delete it.</p>
         </section>
       )}
         </div>

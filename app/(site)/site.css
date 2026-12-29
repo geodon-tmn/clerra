@@ -141,6 +141,8 @@
 .site-legal p { margin: 0 0 8px; }
 .site-legal ul { margin: 0 0 10px; padding-left: 20px; display: grid; gap: 6px; }
 .site-legal-list { list-style: none; padding-left: 20px; border-left: 3px solid var(--line, #e2e8e5); }
+.site-form .site-consent { flex-direction: row; gap: 10px; align-items: flex-start; font-weight: 500; line-height: 1.45; margin: 4px 0 6px; }
+.site-consent input { width: 20px; height: 20px; margin: 1px 0 0; flex-shrink: 0; accent-color: #0f6b57; }
 .site-form-note { font-size: 13px; color: #4c5a56; margin: 4px 0 10px; }
 .site-legal-meta { color: #4c5a56; font-size: 14px; margin: 4px 0 16px; }
 .site-draft { background: var(--warn-bg); color: var(--warn); border-radius: 10px; padding: 10px 14px; font-size: 14px; }

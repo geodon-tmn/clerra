@@ -1,19 +1,19 @@
 /**
- * Facts the privacy statement and terms rely on (WEB-05). Fill in the bracketed values before
- * launch; the pages show a draft notice until DRAFT is false. Change VERSION whenever either
+ * Facts the privacy statement and terms rely on (WEB-05). With DRAFT true, the pages show a
+ * draft notice. Change VERSION whenever either
  * page changes in substance, so acceptance can be tied to the wording a person saw.
  */
 export const LEGAL = {
-  DRAFT: true,
+  DRAFT: false,
   VERSION: "2026-12-29",
   updated: "29 December 2026",
   /** The person or company that runs Clerra, as registered. */
-  operator: "[Legal name of the business that runs Clerra]",
-  address: "[Business address], Barbados",
+  operator: "Handi Services Limited",
+  address: "12 Barclays Terrace, Wildey, Saint Michael, Barbados BB14006",
   /** Where privacy requests and notices go. */
-  privacyEmail: "[privacy contact email]",
+  privacyEmail: "brandon.waugh@brandonowaugh.com",
   /** The person responsible for data protection at Clerra. */
-  dataProtectionLead: "[Name], Data Protection Officer",
+  dataProtectionLead: "Brandon Waugh, Data Protection Officer",
   /** Days after an account closes before its documents and entries are permanently deleted. */
   closedAccountDays: 90,
   /** Months an unanswered sign-up request is kept. */
