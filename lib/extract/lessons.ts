@@ -132,19 +132,25 @@ export function supplierTrust(evidence: TrustEvidence[], after: number): { trust
   return { trusted: streak >= after, streak };
 }
 
-/** Did the business change what was read? Confirming a value as it was, or picking an account, doesn't count. */
+/**
+ * Did the business change what was read? Confirming a value as it was, or picking an account, doesn't count.
+ * Readings saved by older versions may lack a field or the lines: a missing value counts as blank.
+ */
 export function wasCorrected(read: Extraction | null | undefined, entry: Extraction | null | undefined): boolean {
   if (!read || !entry) return false;
-  for (const k of ["supplier", "date", "bill_no", "subtotal", "vat", "total"] as const) {
-    const a = read[k].value, b = entry[k].value;
-    if (typeof a === "number" || typeof b === "number" ? !sameNumber(a as number | null, b as number | null) : (a ?? null) !== (b ?? null)) {
+  const val = (e: Extraction, k: string) => (e as unknown as Record<string, { value?: unknown } | undefined>)[k]?.value ?? null;
+  for (const k of ["supplier", "date", "bill_no", "subtotal", "vat", "total"]) {
+    const a = val(read, k), b = val(entry, k);
+    if (typeof a === "number" || typeof b === "number" ? !sameNumber(a as number | null, b as number | null) : a !== b) {
       // A supplier name matched to the business's own spelling isn't a misreading.
       if (k === "supplier" && a && b && supplierKey(String(a)) === supplierKey(String(b))) continue;
       return true;
     }
   }
-  if (read.lines.length !== entry.lines.length) return true;
-  return entry.lines.some((l, i) => !sameNumber(l.amount, read.lines[i].amount) || textKey(l.description) !== textKey(read.lines[i].description) || ((l.plain ?? "") !== (read.lines[i].plain ?? "") && !!l.plain));
+  const rl = Array.isArray(read.lines) ? read.lines : [];
+  const el = Array.isArray(entry.lines) ? entry.lines : [];
+  if (rl.length !== el.length) return true;
+  return el.some((l, i) => !sameNumber(l?.amount ?? null, rl[i]?.amount ?? null) || textKey(String(l?.description ?? "")) !== textKey(String(rl[i]?.description ?? "")) || (!!l?.plain && (l.plain ?? "") !== (rl[i]?.plain ?? "")));
 }
 
 const confidenceOf = (e: Extraction, field: string | undefined): number | null => {
