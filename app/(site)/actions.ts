@@ -5,7 +5,7 @@ import { LeadInput, submitLead } from "@/lib/leads";
 
 export type SignupState = { ok: boolean; errors: Record<string, string>; values: Record<string, string> };
 
-const FIELDS = ["businessName", "contactName", "email", "whatsappNumber", "booksUsed", "receiptsPerMonth"] as const;
+const FIELDS = ["businessName", "contactName", "email", "whatsappNumber", "booksUsed", "receiptsPerMonth", "acceptTerms"] as const;
 
 /** Website sign-up request (WEB-03). */
 export async function requestSignup(_prev: SignupState, formData: FormData): Promise<SignupState> {

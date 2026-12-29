@@ -26,6 +26,8 @@ export const clients = pgTable("clients", {
   plan: plan("plan"),
   /** Clerra fixes documents that need attention for this business (outsourced review). Set by an admin. */
   managedReview: boolean("managed_review").notNull().default(false),
+  /** When the account was closed. Its data is permanently erased after LEGAL.closedAccountDays (WEB-05). */
+  closedAt: timestamp("closed_at", { withTimezone: true }),
   createdAt: created(),
   updatedAt: updated(),
 });
@@ -44,6 +46,9 @@ export const users = pgTable(
     lastSignInAt: timestamp("last_sign_in_at", { withTimezone: true }),
     /** scrypt hash of the person's password; null until they choose one (POR-01). */
     passwordHash: text("password_hash"),
+    /** Which version of the Terms and Privacy statement the person accepted, and when (WEB-05). */
+    termsVersion: text("terms_version"),
+    termsAcceptedAt: timestamp("terms_accepted_at", { withTimezone: true }),
     /** Hash of the one-time setup code an admin gives them for the first sign-in or a reset. */
     setupCodeHash: text("setup_code_hash"),
     setupCodeExpiresAt: timestamp("setup_code_expires_at", { withTimezone: true }),
@@ -161,6 +166,9 @@ export const leads = pgTable(
     booksUsed: text("books_used").notNull(),
     receiptsPerMonth: text("receipts_per_month").notNull(),
     status: leadStatus("status").notNull().default("new"),
+    /** Which version of the Terms and Privacy statement the person accepted when asking to sign up (WEB-05). */
+    termsVersion: text("terms_version"),
+    termsAcceptedAt: timestamp("terms_accepted_at", { withTimezone: true }),
     clientId: uuid("client_id").references(() => clients.id, { onDelete: "set null" }),
     createdAt: created(),
     updatedAt: updated(),

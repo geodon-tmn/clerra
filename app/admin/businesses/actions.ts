@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { getDb } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { addPerson, emailSetupCodeTo, newSetupCodeFor, addStarterAccounts, addStarterTaxCodes, clearList, deleteClient, ClientInput, createClient, importList, removePerson, setClientStatus, updateClient } from "@/lib/clients";
+import { closeClient, eraseClient, EraseError, reopenClient } from "@/lib/erase";
 import { parseImport, type ImportKind } from "@/lib/imports";
 import { getLead, setLeadStatus } from "@/lib/leads";
 import { STARTER_KINDS, type StarterKind } from "@/lib/starter-chart";
@@ -165,4 +166,31 @@ export async function deleteBusiness(id: string, formData: FormData) {
   }
   revalidatePath("/admin");
   redirect("/admin?deleted=1");
+}
+
+/** Close an account: paused now, erased permanently after the retention period (WEB-05). */
+export async function closeBusiness(id: string) {
+  const user = await requireUser(["admin"]);
+  await closeClient(await getDb(), user, id);
+  redirect(back(id, "details", { ok: "Account closed. People can still sign in to download their exports until the erase date." }));
+}
+
+export async function reopenBusiness(id: string) {
+  const user = await requireUser(["admin"]);
+  await reopenClient(await getDb(), user, id);
+  redirect(back(id, "details", { ok: "Reopened. Nothing will be erased. Set it to active on the Finish step when they're ready." }));
+}
+
+/** Erase everything for a business now, at its request (WEB-05). Can't be undone. */
+export async function eraseBusiness(id: string, formData: FormData) {
+  const user = await requireUser(["admin"]);
+  let r: { documents: number; people: number };
+  try {
+    r = await eraseClient(await getDb(), user, id, String(formData.get("confirmName") ?? ""), String(formData.get("reason") ?? ""));
+  } catch (e) {
+    if (e instanceof EraseError) redirect(back(id, "details", { error: e.message }));
+    throw e;
+  }
+  revalidatePath("/admin");
+  redirect(`/admin?erased=${r.documents}`);
 }

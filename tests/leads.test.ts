@@ -7,7 +7,7 @@ import { booksTypeFor, LeadInput, listLeads, setLeadStatus, submitLead } from "@
 
 let db: Database;
 let admin: User;
-const form = { businessName: "Bay Street Kitchen", contactName: "Dana Clarke", email: "Dana@BayStreet.test", whatsappNumber: "+1 (246) 555-0123", booksUsed: "qbo", receiptsPerMonth: "25_75" };
+const form = { businessName: "Bay Street Kitchen", contactName: "Dana Clarke", email: "Dana@BayStreet.test", whatsappNumber: "+1 (246) 555-0123", booksUsed: "qbo", receiptsPerMonth: "25_75", acceptTerms: "on" };
 
 beforeEach(async () => {
   db = (await testDb()) as unknown as Database;
@@ -25,6 +25,8 @@ describe("website sign-up (WEB-03, ADM-03)", () => {
     expect(LeadInput.safeParse({ ...form, email: "nope" }).success).toBe(false);
     expect(LeadInput.safeParse({ ...form, booksUsed: "sage" }).success).toBe(false);
     expect(LeadInput.safeParse({ ...form, whatsappNumber: "" }).success).toBe(true);
+    // The Terms and Privacy box must be ticked (WEB-05).
+    expect(LeadInput.safeParse({ ...form, acceptTerms: "" }).success).toBe(false);
   });
 
   it("creates one lead and sends one alert to the admin", async () => {
@@ -37,6 +39,8 @@ describe("website sign-up (WEB-03, ADM-03)", () => {
     const rows = await listLeads(db, admin);
     expect(rows).toHaveLength(1);
     expect(rows[0].status).toBe("new");
+    expect(rows[0].termsVersion).toBeTruthy();
+    expect(rows[0].termsAcceptedAt).toBeInstanceOf(Date);
     expect((await db.select().from(auditLog)).some((a) => a.objectType === "lead")).toBe(true);
   });
 

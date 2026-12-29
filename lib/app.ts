@@ -1,3 +1,4 @@
+import { acceptedCurrentTerms } from "./auth/core";
 import { cookies } from "next/headers";
 import { cache } from "react";
 import { redirect } from "next/navigation";
@@ -22,6 +23,8 @@ export const appContext = cache(async function appContext() {
     if (!client || !client.managedReview) redirect("/admin");
     return { user, client, acting: true as const };
   }
+  // Customers review and accept the current Terms and Privacy statement before using Clerra (WEB-05).
+  if (!acceptedCurrentTerms(user)) redirect("/signin/accept-terms");
   const client = user.clientId ? await getClient(db, user, user.clientId) : null;
   return { user, client, acting: false as const };
 });

@@ -5,6 +5,7 @@ import { getDb } from "@/db";
 import { userForChooseToken } from "@/lib/auth/core";
 import { MIN_PASSWORD } from "@/lib/auth/password";
 import { saveNewPassword } from "../actions";
+import { TermsCheck } from "@/components/TermsCheck";
 
 export const dynamic = "force-dynamic";
 
@@ -34,6 +35,7 @@ export default async function NewPassword({ searchParams }: { searchParams: Prom
               Type it again
               <input type="password" name="confirm" autoComplete="new-password" minLength={MIN_PASSWORD} required />
             </label>
+            <TermsCheck />
             <button type="submit" className="btn btn-primary btn-block">Save and sign in</button>
           </form>
         </div>
