@@ -1,3 +1,4 @@
+import { eq } from "drizzle-orm";
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it } from "vitest";
 import { testDb, type Database } from "@/db";
@@ -169,6 +170,25 @@ describe("background reading (NFR-07, EXT-05, VAL-01 to VAL-05)", () => {
     expect(e.subtotal).toBe("40.00");
     expect(e.flags.map((f) => f.code)).not.toContain("TOTAL_MISMATCH");
     expect(await db.select().from(extractions)).toHaveLength(1); // no new model run
+  });
+
+  it("re-checks old readings in the background, and counts attention without loading the statement (NFR-01)", async () => {
+    const { listEntries, recheckStale, attentionCount, entryStatus, CHECKS_VERSION } = await import("@/lib/documents");
+    const inclusive = { ...islandProduce(), date: { value: "2026-11-25", confidence: 0.99 }, subtotal: { value: 47, confidence: 0.95 }, lines: [{ description: "Lunch", quantity: 1, unit: null, unit_price: 47, amount: 47, tax_code: "VAT_17_5" as const, tax_amount: null, confidence: 0.95 }] };
+    const d = await acceptUpload(db, owner, { name: "d.png", bytes: png });
+    await processDocument(db, d.id, fake(inclusive), today);
+    const bad = await acceptUpload(db, owner, { name: "bad.png", bytes: Buffer.concat([png, Buffer.from("x")]) });
+    await processDocument(db, bad.id, fake("not json"), today);
+    await db.update(documents).set({ checksVersion: 0, flags: [{ code: "TOTAL_MISMATCH", message: "old" }], subtotal: "47.00" }).where(eq(documents.id, d.id));
+    expect(await recheckStale(db)).toBe(1);
+    const [fresh] = await db.select().from(documents).where(eq(documents.id, d.id));
+    expect(fresh.checksVersion).toBe(CHECKS_VERSION);
+    expect(fresh.flags.map((f) => f.code)).not.toContain("TOTAL_MISMATCH");
+    expect(await recheckStale(db)).toBe(0);
+    const entries = await listEntries(db, admin, clientId);
+    const slow = entries.filter((e) => ["Needs attention", "Couldn't read"].includes(entryStatus(e).label)).length;
+    expect(await attentionCount(db, admin, clientId)).toBe(slow);
+    await expect(attentionCount(db, otherOwner, clientId)).rejects.toBeInstanceOf(Forbidden);
   });
 
   it("reads a spreadsheet invoice as text (CAP-07)", async () => {

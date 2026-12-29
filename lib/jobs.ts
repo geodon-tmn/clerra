@@ -81,6 +81,12 @@ export async function resumeWaiting() {
     )
     .limit(50);
   enqueue(...rows.map((r) => r.id));
+  // Bring older readings up to the current checks in the background, not on page visits (NFR-01).
+  if (!q.running && !q.waiting.length) {
+    const { recheckStale } = await import("./documents");
+    const n = await recheckStale(db);
+    if (n) console.log(`[recheck] ${n} reading(s) brought up to the current checks`);
+  }
 }
 
 const w = globalThis as unknown as { clerraWorker?: ReturnType<typeof setInterval>; clerraEraser?: ReturnType<typeof setInterval> };

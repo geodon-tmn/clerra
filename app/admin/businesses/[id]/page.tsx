@@ -5,7 +5,7 @@ import { getDb } from "@/db";
 import { BusinessFields, Notices } from "@/components/BusinessForm";
 import { requireUser } from "@/lib/auth";
 import { getClient, listImported, listPeople, readiness } from "@/lib/clients";
-import { countDocuments, entryStatus, listEntries } from "@/lib/documents";
+import { attentionCount, countDocuments } from "@/lib/documents";
 import { eraseDate } from "@/lib/erase";
 import type { ImportKind } from "@/lib/imports";
 import { LEGAL } from "@/lib/legal";
@@ -53,8 +53,7 @@ export default async function Business({ params, searchParams }: { params: Promi
   if (!client) notFound();
   const isAdmin = user.role === "admin";
   const step = STEPS.some((s) => s.id === q.step) ? q.step! : "details";
-  const [people, lists, ready, docCount, entries] = await Promise.all([listPeople(db, user, id), listImported(db, user, id), readiness(db, user, id), countDocuments(db, user, id), listEntries(db, user, id)]);
-  const attention = entries.filter((e) => ["Needs attention", "Couldn't read"].includes(entryStatus(e).label)).length;
+  const [people, lists, ready, docCount, attention] = await Promise.all([listPeople(db, user, id), listImported(db, user, id), readiness(db, user, id), countDocuments(db, user, id), attentionCount(db, user, id)]);
   const done: Record<string, boolean> = {
     details: true,
     people: ready.owners > 0,

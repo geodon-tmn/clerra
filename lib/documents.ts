@@ -191,7 +191,8 @@ const summaryOf = (e: Extraction) => ({
 /** Bump when the checks or the VAT working-out change: saved readings are re-checked, without calling the model. */
 export const CHECKS_VERSION = 7;
 /** Longest a page waits for saved readings to be re-checked after an update; the rest follow on later visits. */
-const RECHECK_BUDGET_MS = 6000;
+/** Re-checking on a page visit is a fallback: the background worker does most of it (NFR-01). */
+const RECHECK_BUDGET_MS = 1500;
 /** Readings tried before a document is marked "Couldn't read". */
 export const MAX_ATTEMPTS = 3;
 const NO_MODEL = "Waiting for the AI model to be set up (ANTHROPIC_API_KEY and ANTHROPIC_MODEL in Secrets).";
@@ -909,6 +910,45 @@ export function checksForEntry(entry: Extraction, today: Date) {
  * receipt date first (POR-04, POR-07). Optional filters: a month (YYYY-MM) and a search across
  * supplier, bill number, file name and total.
  */
+/**
+ * Background re-check (NFR-01): readings checked by an older version of the checks, a batch at a
+ * time, one business at a time, so page visits rarely have to. Returns how many were done.
+ */
+export async function recheckStale(db: Database, limit = 40): Promise<number> {
+  const stale = await db
+    .select()
+    .from(documents)
+    .where(and(eq(documents.status, "checking"), lt(documents.checksVersion, CHECKS_VERSION), isNull(documents.deletedAt)))
+    .orderBy(documents.createdAt)
+    .limit(limit);
+  const byClient = new Map<string, Document[]>();
+  for (const d of stale) byClient.set(d.clientId, [...(byClient.get(d.clientId) ?? []), d]);
+  let done = 0;
+  for (const [clientId, docs] of byClient) {
+    const ctx = await supplierContext(db, clientId).catch(() => undefined);
+    for (const d of docs) {
+      try {
+        await recheckDocument(db, d, ctx);
+      } catch (e) {
+        console.error(`[recheck] ${d.id} kept its earlier checks:`, errorText(e));
+        await db.update(documents).set({ checksVersion: CHECKS_VERSION }).where(eq(documents.id, d.id)).catch(() => undefined);
+      }
+      done++;
+    }
+  }
+  return done;
+}
+
+/** How many of a business's entries need attention, without loading its statement (ADM-06). */
+export async function attentionCount(db: Database, user: User, clientId: string): Promise<number> {
+  if (!canSeeClient(user, clientId)) throw new Forbidden();
+  const rows = await db
+    .select({ status: documents.status, flags: documents.flags, reviewedAt: documents.reviewedAt })
+    .from(documents)
+    .where(and(eq(documents.clientId, clientId), isNull(documents.deletedAt), inArray(documents.status, ["checking", "failed"])));
+  return rows.filter((d) => ["Needs attention", "Couldn't read"].includes(entryStatus(d as never).label)).length;
+}
+
 export async function listEntries(db: Database, user: User, clientId: string, opts: { month?: string; q?: string; limit?: number } = {}): Promise<Entry[]> {
   if (!canSeeClient(user, clientId)) throw new Forbidden();
   let docs = await db

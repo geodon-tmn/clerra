@@ -13,13 +13,15 @@ export const dynamic = "force-dynamic";
  * /api/health in a browser while signed in as admin.
  */
 export async function GET() {
-  const steps: { step: string; ok: boolean; result?: unknown; error?: string }[] = [];
+  const steps: { step: string; ok: boolean; ms: number; result?: unknown; error?: string }[] = [];
   const run = async (step: string, fn: () => Promise<unknown>) => {
+    const t = Date.now();
     try {
-      steps.push({ step, ok: true, result: await fn() });
+      const result = await fn();
+      steps.push({ step, ok: true, ms: Date.now() - t, result });
       return true;
     } catch (e) {
-      steps.push({ step, ok: false, error: errorText(e) });
+      steps.push({ step, ok: false, ms: Date.now() - t, error: errorText(e) });
       return false;
     }
   };
