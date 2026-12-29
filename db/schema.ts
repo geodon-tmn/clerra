@@ -44,6 +44,9 @@ export const users = pgTable(
     lastSignInAt: timestamp("last_sign_in_at", { withTimezone: true }),
     /** scrypt hash of the person's password; null until they choose one (POR-01). */
     passwordHash: text("password_hash"),
+    /** Which version of the Terms and Privacy statement the person accepted, and when (WEB-05). */
+    termsVersion: text("terms_version"),
+    termsAcceptedAt: timestamp("terms_accepted_at", { withTimezone: true }),
     /** Hash of the one-time setup code an admin gives them for the first sign-in or a reset. */
     setupCodeHash: text("setup_code_hash"),
     setupCodeExpiresAt: timestamp("setup_code_expires_at", { withTimezone: true }),

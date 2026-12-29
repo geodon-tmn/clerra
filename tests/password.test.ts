@@ -45,6 +45,11 @@ describe("passwords (POR-01)", () => {
     expect(await choosePassword(db, r.token, "short", "short")).toHaveProperty("error");
     const done = await choosePassword(db, r.token, "bistro on bay street", "bistro on bay street");
     expect("sessionToken" in done && (await userForSession(db, done.sessionToken))?.id).toBe(person.id);
+    // Saving the password records which Terms and Privacy statement the person accepted (WEB-05).
+    const accepted = await userForSession(db, (done as { sessionToken: string }).sessionToken);
+    const { LEGAL } = await import("@/lib/legal");
+    expect(accepted?.termsVersion).toBe(LEGAL.VERSION);
+    expect(accepted?.termsAcceptedAt).toBeInstanceOf(Date);
     expect(await choosePassword(db, r.token, "another long one", "another long one")).toEqual({ error: "expired" }); // token used
     expect(await signInWithPassword(db, "dana@bay.test", code, env)).toBeNull(); // code used up
     const again = await signInWithPassword(db, "dana@bay.test", "bistro on bay street", env);

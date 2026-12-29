@@ -1,3 +1,4 @@
+import { LEGAL } from "../legal";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import type { Database } from "@/db";
@@ -154,7 +155,8 @@ export async function choosePassword(db: Database, token: string, password: stri
   if (problem) return { error: problem };
   const result = await redeemLoginToken(db, token);
   if (!result) return { error: "expired" as const };
-  await db.update(users).set({ passwordHash: await hashPassword(password), setupCodeHash: null, setupCodeExpiresAt: null }).where(eq(users.id, user.id));
+  // Saving the password is where the person accepts the Terms and Privacy statement (WEB-05).
+  await db.update(users).set({ passwordHash: await hashPassword(password), setupCodeHash: null, setupCodeExpiresAt: null, termsVersion: LEGAL.VERSION, termsAcceptedAt: new Date() }).where(eq(users.id, user.id));
   return { sessionToken: result.sessionToken, user: result.user };
 }
 

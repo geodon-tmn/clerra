@@ -34,6 +34,7 @@ export default async function NewPassword({ searchParams }: { searchParams: Prom
               Type it again
               <input type="password" name="confirm" autoComplete="new-password" minLength={MIN_PASSWORD} required />
             </label>
+            <p className="hint">By saving your password, you agree to Clerra&rsquo;s <a href="/terms" target="_blank">Terms</a> and <a href="/privacy" target="_blank">Privacy statement</a>, including your data being stored in the United States.</p>
             <button type="submit" className="btn btn-primary btn-block">Save and sign in</button>
           </form>
         </div>
