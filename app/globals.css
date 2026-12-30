@@ -627,3 +627,9 @@ li.row-between:has(.setup-code) { flex-wrap: wrap; }
 .terms-check-points { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 14px; }
 .terms-check-box, .form .terms-check-box { display: flex; flex-direction: row; gap: 10px; align-items: flex-start; font-weight: 600; }
 .terms-check-box input { width: 20px; height: 20px; margin: 1px 0 0; flex-shrink: 0; }
+
+/* Page loading (NFR-01): appears the moment a link is tapped. */
+.page-loading { display: flex; flex-direction: column; gap: 10px; padding: 24px 0; }
+.page-loading-bar { display: block; height: 3px; width: 100%; max-width: 320px; border-radius: 2px; background: linear-gradient(90deg, transparent, var(--evergreen), transparent); background-size: 200% 100%; animation: page-loading 1.1s linear infinite; }
+@keyframes page-loading { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .page-loading-bar { animation: none; opacity: .5; } }

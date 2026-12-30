@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getDb } from "@/db";
@@ -5,9 +6,12 @@ import type { Role, User } from "@/db/schema";
 import { SESSION_COOKIE, userForSession } from "./core";
 
 /** The signed-in user, or null. */
+/** Looked up once per page render, however many layouts and pages ask (NFR-01). */
+const userForToken = cache(async (token: string | undefined) => userForSession(await getDb(), token));
+
 export async function currentUser(): Promise<User | null> {
   const jar = await cookies();
-  return userForSession(await getDb(), jar.get(SESSION_COOKIE)?.value);
+  return userForToken(jar.get(SESSION_COOKIE)?.value);
 }
 
 /** The signed-in user with one of these roles; otherwise off to sign-in or home (ADM-07). */
