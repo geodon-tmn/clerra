@@ -189,5 +189,16 @@ export function normalizeReply(input: unknown): unknown {
       };
       return out.phone || out.vat_number || out.address ? out : null;
     })(),
+    // Notes the buyer wrote on the document (ADM-08): objects or plain strings, under a few names.
+    annotations: (() => {
+      const list = Array.isArray(v.annotations) ? v.annotations : Array.isArray(v.handwritten_notes) ? v.handwritten_notes : Array.isArray(v.buyer_notes) ? v.buyer_notes : null;
+      if (!list) return undefined;
+      const out: { text: string; confidence: number }[] = [];
+      for (const a of list) {
+        const text = typeof a === "string" ? a.trim() : isObj(a) ? (str(a.text ?? a.value ?? a.note) ?? "") : "";
+        if (text) out.push({ text: text.slice(0, 200), confidence: isObj(a) ? toConfidence(a.confidence, 0.7) : 0.7 });
+      }
+      return out.slice(0, 20);
+    })(),
   };
 }

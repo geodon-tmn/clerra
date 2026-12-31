@@ -72,6 +72,13 @@ export const Extraction = z.object({
    * which earlier corrections were used on this reading.
    */
   learned: z.object({ trusted: z.boolean(), applied: z.array(z.string()) }).optional(),
+  /**
+   * Notes the buyer wrote or stamped on the document, not printed by the supplier: a unit, job or
+   * room number, initials (ADM-08). Matched to the business's custom fields after reading.
+   */
+  annotations: z.array(z.object({ text: z.string(), confidence: z.number().min(0).max(1) })).nullable().optional(),
+  /** Custom field values someone set or confirmed on the entry, by field key (ADM-08). */
+  custom: z.record(z.string(), z.object({ value: z.string().nullable(), confidence: z.number().min(0).max(1) })).optional(),
 });
 export type Extraction = z.infer<typeof Extraction>;
 

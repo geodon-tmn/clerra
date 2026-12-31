@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getDb } from "@/db";
 import { requireUser } from "@/lib/auth";
-import { addPerson, emailSetupCodeTo, newSetupCodeFor, addStarterAccounts, addStarterTaxCodes, clearList, deleteClient, ClientInput, createClient, importList, removePerson, setClientStatus, updateClient } from "@/lib/clients";
+import { saveCustomFields, addPerson, emailSetupCodeTo, newSetupCodeFor, addStarterAccounts, addStarterTaxCodes, clearList, deleteClient, ClientInput, createClient, importList, removePerson, setClientStatus, updateClient } from "@/lib/clients";
 import { closeClient, eraseClient, EraseError, reopenClient } from "@/lib/erase";
 import { parseImport, type ImportKind } from "@/lib/imports";
 import { getLead, setLeadStatus } from "@/lib/leads";
@@ -193,4 +193,23 @@ export async function eraseBusiness(id: string, formData: FormData) {
   }
   revalidatePath("/admin");
   redirect(`/admin?erased=${r.documents}`);
+}
+
+/** Name the business's custom fields and their values (ADM-08). */
+export async function saveFields(id: string, formData: FormData) {
+  const user = await requireUser(["admin"]);
+  const rows = [0, 1, 2].map((i) => ({
+    key: String(formData.get(`key${i}`) ?? "") || undefined,
+    label: String(formData.get(`label${i}`) ?? ""),
+    values: String(formData.get(`values${i}`) ?? ""),
+    required: formData.get(`required${i}`) === "on",
+  }));
+  let n = 0;
+  try {
+    n = (await saveCustomFields(await getDb(), user, id, rows)).length;
+  } catch (e) {
+    redirect(back(id, "details", { error: (e as Error).message }));
+  }
+  revalidatePath(`/admin/businesses/${id}`);
+  redirect(back(id, "details", { ok: n ? "Custom fields saved. Receipts already sent are being checked for them now." : "Custom fields removed." }));
 }

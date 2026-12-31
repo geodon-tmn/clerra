@@ -37,6 +37,8 @@ export type EntryRow = {
   source: string;
   /** YYYY-MM the entry belongs to: its bill date, else the day it was sent (Barbados time). */
   month: string;
+  /** Custom field values by key, e.g. { unit: "A203" } (ADM-08). */
+  custom: Record<string, string | null>;
 };
 
 /** The bill date as shown: DD/MM/YYYY, "No date" when confirmed, else null (missing). */
