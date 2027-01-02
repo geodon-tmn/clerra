@@ -20,6 +20,7 @@ import { fileStore, sha256 } from "./files";
 import { applySupplierNames, applyWording, supplierKey, supplierTrust, trustFlags, wasCorrected, type TrustEvidence } from "./extract/lessons";
 import { activeLessons, learnFromCorrection } from "./learning";
 import { SETTINGS } from "./settings";
+import { canonicalValue, resolveCustom, type CustomField } from "./custom-fields";
 
 export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
 
@@ -189,7 +190,7 @@ const summaryOf = (e: Extraction) => ({
 });
 
 /** Bump when the checks or the VAT working-out change: saved readings are re-checked, without calling the model. */
-export const CHECKS_VERSION = 7;
+export const CHECKS_VERSION = 8;
 /** Longest a page waits for saved readings to be re-checked after an update; the rest follow on later visits. */
 /** Re-checking on a page visit is a fallback: the background worker does most of it (NFR-01). */
 const RECHECK_BUDGET_MS = 1500;
@@ -212,6 +213,8 @@ async function applyReading(db: Database, doc: Document, extraction: Extraction,
   const dup = findDuplicates(summary, others.map((o) => ({ ...o, total: o.total === null ? null : Number(o.total) })), duplicateWindowDays);
   const keep = (doc.flags ?? []).filter((f) => f.code === "DUPLICATE_FILE");
   const duplicateOf = keep.length ? doc.duplicateOf : dup.duplicateOf;
+  // The business's own fields, such as the unit written on the receipt (ADM-08).
+  const custom = resolveCustom(await customFieldsOf(db, doc.clientId), extraction);
   const patch = {
     status: "checking" as const,
     error: null,
@@ -225,8 +228,9 @@ async function applyReading(db: Database, doc: Document, extraction: Extraction,
     category: summary.category,
     paymentStatus: summary.paymentStatus,
     lineCount: summary.lineCount,
-    flags: [...keep, ...dup.flags, ...flags],
+    flags: [...keep, ...dup.flags, ...flags.filter((f) => !f.code.startsWith("CUSTOM_")), ...custom.flags],
     duplicateOf,
+    custom: custom.values,
     checksVersion: CHECKS_VERSION,
   };
   await db.update(documents).set(patch).where(eq(documents.id, doc.id));
@@ -306,6 +310,12 @@ export async function processDocument(db: Database, documentId: string, provider
  * the business's own account names on the bill and its lines (EXP-05). Only the checks about the
  * fields these change are redone; the rest (including worked-out VAT notes) are kept.
  */
+/** The business's custom fields (ADM-08). */
+export async function customFieldsOf(db: Database, clientId: string): Promise<CustomField[]> {
+  const [c] = await db.select({ fields: clients.customFields }).from(clients).where(eq(clients.id, clientId));
+  return c?.fields ?? [];
+}
+
 /** The business's chart of accounts, names exactly as in their books (SUP-04). */
 export async function chartOf(db: Database, clientId: string) {
   return (await db.select({ fullName: accounts.fullName }).from(accounts).where(eq(accounts.clientId, clientId))).map((a) => a.fullName);
@@ -644,8 +654,10 @@ export async function updateEntry(db: Database, user: User, id: string, input: E
  */
 const HEADER_KEY = { supplier: "supplier", date: "date", billNo: "bill_no", category: "suggested_category", paymentStatus: "payment_status", subtotal: "subtotal", vat: "vat", total: "total" } as const;
 export const FieldChange = z.object({
-  field: z.enum(["supplier", "date", "billNo", "category", "paymentStatus", "subtotal", "vat", "total", "lineDescription", "lineAmount", "lineAccount"]),
+  field: z.enum(["supplier", "date", "billNo", "category", "paymentStatus", "subtotal", "vat", "total", "lineDescription", "lineAmount", "lineAccount", "custom"]),
   line: z.number().int().min(0).max(299).optional(),
+  /** For a custom field (ADM-08): which one. */
+  key: z.string().max(40).optional(),
   /** Leave out to confirm the value as it is. */
   value: z.union([z.string().max(300), z.number().finite(), z.null()]).optional(),
   /** For the date: the receipt shows no date. */
@@ -679,7 +691,19 @@ export async function changeEntryField(db: Database, user: User, id: string, inp
     if (!name) throw new UploadError("Pick an account from your chart of accounts.");
     return name;
   };
-  if (c.field === "lineDescription" || c.field === "lineAmount" || c.field === "lineAccount") {
+  if (c.field === "custom") {
+    // ADM-08: a value from the business's list (in the list's spelling), or any text if it has none.
+    const def = (await customFieldsOf(db, doc.clientId)).find((f) => f.key === c.key);
+    if (!def) throw new UploadError("That field isn't set up for this business any more.");
+    const current = (doc.custom ?? {})[def.key] ?? null;
+    let value: string | null = current;
+    if (!confirm) {
+      const typed = text(c.value);
+      value = typed === null ? null : canonicalValue(def, typed);
+      if (typed !== null && value === null) throw new UploadError(`Choose a ${def.label.toLowerCase()} from the list.`);
+    } else if (value === null) throw new UploadError(`There's no ${def.label.toLowerCase()} to confirm yet. Add it.`);
+    entry.custom = { ...(entry.custom ?? {}), [def.key]: { value, confidence: 1 } };
+  } else if (c.field === "lineDescription" || c.field === "lineAmount" || c.field === "lineAccount") {
     const i = c.line ?? -1;
     const line = entry.lines[i];
     if (!line) throw new UploadError("That item isn't on this receipt any more.");
@@ -724,7 +748,7 @@ export async function changeEntryField(db: Database, user: User, id: string, inp
     .set({ entry, editedAt: new Date(), editedBy: user.id, reviewedAt: null, reviewedBy: null, status: "checking", error: null })
     .where(eq(documents.id, id))
     .returning();
-  await audit(db, { userId: user.id, clientId: doc.clientId, objectType: "document", objectId: id, action: confirm ? "confirm_field" : "edit_field", oldValue: before, newValue: { field: c.field, line: c.line ?? null, value: c.value ?? null, noDate: c.noDate ?? false } });
+  await audit(db, { userId: user.id, clientId: doc.clientId, objectType: "document", objectId: id, action: confirm ? "confirm_field" : "edit_field", oldValue: before, newValue: { field: c.field, line: c.line ?? null, key: c.key ?? null, value: c.value ?? null, noDate: c.noDate ?? false } });
   if (!confirm) await learnFromCorrection(db, user, doc, before, entry);
   return saved;
 }

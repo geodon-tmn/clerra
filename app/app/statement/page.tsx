@@ -9,7 +9,7 @@ import { listImported } from "@/lib/clients";
 import { inPeriod, periodLabel, periodQuery, pickPeriod, yearOptions } from "@/lib/months";
 
 const matches = (r: EntryRow, q: string) =>
-  [r.supplier, r.billNo, r.category, r.fileName, r.total?.toFixed(2), ...r.lines.flatMap((l) => [l.description, l.plain, l.account])].some((v) => v && v.toLowerCase().includes(q));
+  [r.supplier, r.billNo, r.category, r.fileName, r.total?.toFixed(2), ...Object.values(r.custom), ...r.lines.flatMap((l) => [l.description, l.plain, l.account])].some((v) => v && v.toLowerCase().includes(q));
 
 /**
  * Purchase statement for a month, a year, or everything (POR-04): every bill, or every line item, with account, VAT and
@@ -32,6 +32,20 @@ export default async function Statement({ searchParams }: { searchParams: Promis
   const f = (r: EntryRow, k: string) => r.flagFields.includes(k);
   const accounts = client ? (await listImported(await getDb(), user, client.id)).accounts.map((a) => a.fullName) : [];
   const busy = (r: EntryRow) => r.status.label === "Processing";
+  // The business's own fields, such as Unit (ADM-08): a column each, after the supplier.
+  const fields = client?.customFields ?? [];
+  const CustomCells = ({ r, first = true }: { r: EntryRow; first?: boolean }) => (
+    <>
+      {fields.map((cf) => (
+        <td key={cf.key} className="nowrap">
+          {first ? (
+            <Cell id={r.id} field="custom" fieldKey={cf.key} kind={cf.values.length ? "choice" : "text"} listId={`custom-${cf.key}`} label={cf.label} value={r.custom[cf.key] ?? null} display={r.custom[cf.key] ?? null} flag={f(r, `custom.${cf.key}`)} missing={`Add ${cf.label.toLowerCase()}`} editable={r.canEdit && !busy(r)} />
+          ) : <span className="muted">{r.custom[cf.key] ?? ""}</span>}
+        </td>
+      ))}
+    </>
+  );
+  const customHeads = fields.map((cf) => <th key={cf.key} scope="col">{cf.label}</th>);
   const C = {
     supplier: (r: EntryRow) => <Cell id={r.id} field="supplier" kind="text" label="Supplier" value={r.supplier} display={r.supplier} flag={f(r, "supplier") || (!r.supplier && !busy(r))} editable={r.canEdit} />,
     billNo: (r: EntryRow) => <Cell id={r.id} field="billNo" kind="text" label="Bill number" value={r.billNo} display={r.billNo} flag={f(r, "billNo")} editable={r.canEdit} />,
@@ -82,13 +96,14 @@ export default async function Statement({ searchParams }: { searchParams: Promis
           <label className="search-box">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
             <span className="sr-only">Search</span>
-            <input name="q" type="search" placeholder="Search supplier, bill or item" defaultValue={sp.q ?? ""} />
+            <input name="q" type="search" placeholder={fields.length ? `Search supplier, bill, item or ${fields[0].label.toLowerCase()}` : "Search supplier, bill or item"} defaultValue={sp.q ?? ""} />
           </label>
           {q && <Link href={`/app/statement?${periodQuery(period)}&view=${view}`} className="btn btn-quiet">Clear</Link>}
         </form>
 
         {bills.some((r) => r.canEdit) && <p className="muted small table-hint">Click a value to change it. Press ✓ beside a value in red if it&rsquo;s right as it is.</p>}
         <datalist id="account-list">{accounts.map((a) => <option key={a} value={a} />)}</datalist>
+        {fields.filter((cf) => cf.values.length).map((cf) => <datalist key={cf.key} id={`custom-${cf.key}`}>{cf.values.map((v) => <option key={v} value={v} />)}</datalist>)}
         {bills.length === 0 ? (
           <p className="empty" style={{ margin: 0 }}>{q ? "Nothing matches." : `No bills for ${periodLabel(period)} yet.`}</p>
         ) : (
@@ -97,7 +112,7 @@ export default async function Statement({ searchParams }: { searchParams: Promis
               <table className="statement">
                 <thead>
                   <tr>
-                    <th scope="col">Bill no.</th><th scope="col">Supplier</th><th scope="col">Bill date</th><th scope="col">Due date</th>
+                    <th scope="col">Bill no.</th><th scope="col">Supplier</th>{customHeads}<th scope="col">Bill date</th><th scope="col">Due date</th>
                     <th scope="col">Description</th><th scope="col">Account</th><th scope="col" className="r">Amount</th><th scope="col">VAT code</th><th scope="col" className="r">VAT</th>
                   </tr>
                 </thead>
@@ -109,9 +124,10 @@ export default async function Statement({ searchParams }: { searchParams: Promis
                       <tr key={`${r.id}-${i}`} className={`${r.status.tone === "error" ? "row-attn" : ""}${i === 0 ? " bill-start" : ""}`}>
                         <td><BillNo r={r} /></td>
                         <td>{i === 0 ? C.supplier(r) : <span className="muted">{r.supplier}</span>}</td>
+                        <CustomCells r={r} first={i === 0} />
                         <td className="nowrap">{i === 0 ? C.date(r) : <span className="muted">{shortDay(billDate(r))}</span>}</td>
                         <td className="nowrap">{due(r)}</td>
-                        <td>
+                        <td className="wrap">
                           {l ? (
                             <>
                               <Cell id={r.id} field="lineDescription" line={i} kind="text" label={`Item ${i + 1} description`} value={l.plain} display={l.plain || null} flag={flaggedLines && l.confidence < 0.85} missing="No description" editable={r.canEdit} />
@@ -136,7 +152,7 @@ export default async function Statement({ searchParams }: { searchParams: Promis
               <table className="statement">
                 <thead>
                   <tr>
-                    <th scope="col">Bill no.</th><th scope="col">Supplier</th><th scope="col">Bill date</th><th scope="col">Due date</th>
+                    <th scope="col">Bill no.</th><th scope="col">Supplier</th>{customHeads}<th scope="col">Bill date</th><th scope="col">Due date</th>
                     <th scope="col">Account</th><th scope="col" className="r">Subtotal</th><th scope="col" className="r">VAT</th><th scope="col" className="r">Total</th><th scope="col">Status</th>
                   </tr>
                 </thead>
@@ -145,9 +161,10 @@ export default async function Statement({ searchParams }: { searchParams: Promis
                     <tr key={r.id} className={r.status.tone === "error" ? "row-attn" : undefined}>
                       <td><BillNo r={r} /></td>
                       <td>{C.supplier(r)}</td>
+                      <CustomCells r={r} />
                       <td className="nowrap">{C.date(r)}</td>
                       <td className="nowrap">{due(r)}</td>
-                      <td className="small">{C.account(r)}</td>
+                      <td className="small wrap">{C.account(r)}</td>
                       <td className="r num">{C.money(r, "subtotal", "Subtotal")}</td>
                       <td className="r num">{C.money(r, "vat", "VAT")}</td>
                       <td className="r num strong">{C.money(r, "total", "Total")}</td>
@@ -170,6 +187,39 @@ export default async function Statement({ searchParams }: { searchParams: Promis
           </div>
         )}
       </section>
+
+      {fields.length > 0 && bills.length > 0 && fields.map((cf) => {
+        // Totals by value, for reconciling each unit, job or vehicle (ADM-08). BBD bills only, like the totals above.
+        const groups = new Map<string, { bills: number; subtotal: number; vat: number; total: number }>();
+        for (const r of bbd) {
+          const k = r.custom[cf.key] ?? "";
+          const g = groups.get(k) ?? { bills: 0, subtotal: 0, vat: 0, total: 0 };
+          g.bills++; g.subtotal += r.subtotal ?? 0; g.vat += r.vat ?? 0; g.total += r.total ?? 0;
+          groups.set(k, g);
+        }
+        const rows = [...groups].sort(([a], [b]) => (a === "" ? 1 : b === "" ? -1 : a.localeCompare(b, undefined, { numeric: true })));
+        return (
+          <section key={cf.key} className="card card-flush" aria-labelledby={`by-${cf.key}`}>
+            <h2 id={`by-${cf.key}`} className="card-title" style={{ padding: "14px 16px 0", margin: 0, fontSize: 17 }}>By {cf.label.toLowerCase()} · {periodLabel(period)}</h2>
+            <div className="table-scroll">
+              <table className="statement by-field">
+                <thead><tr><th scope="col">{cf.label}</th><th scope="col" className="r">Bills</th><th scope="col" className="r hide-sm">Subtotal</th><th scope="col" className="r hide-sm">VAT</th><th scope="col" className="r">Total</th></tr></thead>
+                <tbody>
+                  {rows.map(([k, g]) => (
+                    <tr key={k || "none"} className={k ? undefined : "row-attn"}>
+                      <td>{k ? <Link href={`/app/statement?${periodQuery(period)}&view=${view}&q=${encodeURIComponent(k)}`}>{k}</Link> : <span className="attn">No {cf.label.toLowerCase()}</span>}</td>
+                      <td className="r num">{g.bills}</td>
+                      <td className="r num hide-sm">{amount(g.subtotal)}</td>
+                      <td className="r num hide-sm">{amount(g.vat)}</td>
+                      <td className="r num strong">{amount(g.total)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        );
+      })}
     </>
   );
 }

@@ -28,6 +28,8 @@ export const clients = pgTable("clients", {
   managedReview: boolean("managed_review").notNull().default(false),
   /** When the account was closed. Its data is permanently erased after LEGAL.closedAccountDays (WEB-05). */
   closedAt: timestamp("closed_at", { withTimezone: true }),
+  /** Extra details an admin names for this business, e.g. "Unit" with its unit numbers (ADM-08). */
+  customFields: jsonb("custom_fields").$type<{ key: string; label: string; values: string[]; required: boolean }[]>().notNull().default([]),
   createdAt: created(),
   updatedAt: updated(),
 });
@@ -215,6 +217,8 @@ export const documents = pgTable(
     lineCount: integer("line_count"),
     flags: jsonb("flags").$type<{ code: string; message: string; field?: string }[]>().notNull().default([]),
     duplicateOf: uuid("duplicate_of"),
+    /** The business's custom field values for this entry, by field key, e.g. { unit: "A203" } (ADM-08). */
+    custom: jsonb("custom").$type<Record<string, string | null>>().notNull().default({}),
     /**
      * The entry as the business corrected it, in the same shape as a reading. Null until someone
      * edits it; the model's readings in `extractions` are never changed (AUD-02).

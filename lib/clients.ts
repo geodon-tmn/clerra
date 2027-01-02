@@ -6,6 +6,7 @@ import { audit } from "./audit";
 import { canSeeClient, isStaffRole, normalizeEmail } from "./auth/core";
 import type { ImportKind, ImportRow } from "./imports";
 import { starterChart, starterTaxCodes, type StarterKind } from "./starter-chart";
+import { CustomField, MAX_CUSTOM_FIELDS, MAX_FIELD_VALUES, parseValues, slugKey } from "./custom-fields";
 
 export class Forbidden extends Error {
   constructor() {
@@ -280,4 +281,33 @@ export async function deleteClient(db: Database, user: User, clientId: string, c
   const people = await db.select({ name: users.name, email: users.email, role: users.role }).from(users).where(eq(users.clientId, clientId));
   await db.delete(clients).where(eq(clients.id, clientId));
   await audit(db, { userId: user.id, clientId, objectType: "client", objectId: clientId, action: "delete", oldValue: { ...c, people } });
+}
+
+/**
+ * Name a business's custom fields, with their allowed values (ADM-08). Admins only. Entries are
+ * checked again in the background, so values written on receipts already sent are picked up.
+ */
+export async function saveCustomFields(db: Database, user: User, clientId: string, input: { key?: string; label: string; values: string; required: boolean }[]) {
+  mustBeAdmin(user);
+  const before = await getClient(db, user, clientId);
+  if (!before) throw new Error("Business not found.");
+  const rows = input.filter((f) => f.label.trim());
+  if (rows.length > MAX_CUSTOM_FIELDS) throw new Error(`Up to ${MAX_CUSTOM_FIELDS} custom fields.`);
+  const labels = new Set<string>();
+  const taken = new Set<string>();
+  const fields: CustomField[] = rows.map((f) => {
+    const label = f.label.trim();
+    if (labels.has(label.toLowerCase())) throw new Error(`"${label}" is listed twice.`);
+    labels.add(label.toLowerCase());
+    const old = before.customFields.find((o) => o.key === f.key);
+    const key = old ? old.key : slugKey(label, new Set([...taken, ...before.customFields.map((o) => o.key)]));
+    taken.add(key);
+    const values = parseValues(f.values);
+    if (values.length > MAX_FIELD_VALUES) throw new Error(`Up to ${MAX_FIELD_VALUES} values for ${label}.`);
+    return CustomField.parse({ key, label, values, required: f.required });
+  });
+  await db.update(clients).set({ customFields: fields }).where(eq(clients.id, clientId));
+  await db.update(documents).set({ checksVersion: 0 }).where(and(eq(documents.clientId, clientId), eq(documents.status, "checking")));
+  await audit(db, { userId: user.id, clientId, objectType: "client", objectId: clientId, action: "custom_fields", oldValue: before.customFields, newValue: fields });
+  return fields;
 }

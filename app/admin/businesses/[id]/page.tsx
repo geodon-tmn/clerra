@@ -11,7 +11,7 @@ import type { ImportKind } from "@/lib/imports";
 import { LEGAL } from "@/lib/legal";
 import { STARTER_KINDS } from "@/lib/starter-chart";
 import {
-  addBusinessPerson, addStarterChart, addStarterVat, clearBusinessList, closeBusiness, deleteBusiness, eraseBusiness, reopenBusiness, importBusinessList, removeBusinessPerson, saveBusiness, setBusinessStatus,
+  addBusinessPerson, addStarterChart, addStarterVat, clearBusinessList, closeBusiness, deleteBusiness, eraseBusiness, reopenBusiness, importBusinessList, removeBusinessPerson, saveBusiness, saveFields, setBusinessStatus,
 } from "../actions";
 
 const STEPS = [
@@ -120,6 +120,37 @@ export default async function Business({ params, searchParams }: { params: Promi
         ) : (
           <div className="card">Only an admin can change business details.</div>
         )}
+      {isAdmin && (
+        <form action={saveFields.bind(null, id)} className="card form custom-fields" aria-labelledby="fields-h">
+          <h2 id="fields-h" style={{ margin: 0 }}>Custom fields</h2>
+          <p className="muted small" style={{ margin: 0 }}>
+            Extra details this business tracks on every receipt, such as the unit, job or vehicle. They write it on the receipt; Clerra reads it, matches it to the list and adds it to the statement and exports. Leave a name empty to remove that field.
+          </p>
+          {[0, 1, 2].map((i) => {
+            const f = client.customFields[i];
+            return (
+              <fieldset key={f?.key ?? `new${i}`} className="custom-field">
+                <legend>Field {i + 1}</legend>
+                <input type="hidden" name={`key${i}`} value={f?.key ?? ""} />
+                <label>
+                  Name
+                  <input name={`label${i}`} defaultValue={f?.label ?? ""} placeholder={i === 0 ? "e.g. Unit" : "Optional"} maxLength={40} />
+                </label>
+                <label>
+                  Allowed values
+                  <textarea name={`values${i}`} rows={3} defaultValue={f?.values.join("\n") ?? ""} placeholder={"One per line or separated by commas, e.g.\nA203, A302, AS401"} />
+                  <span className="hint">Leave empty to accept any text.{f?.values.length ? ` ${f.values.length} listed.` : ""}</span>
+                </label>
+                <label className="inline">
+                  <input type="checkbox" name={`required${i}`} defaultChecked={f?.required ?? true} />
+                  Required: a receipt without it needs attention
+                </label>
+              </fieldset>
+            );
+          })}
+          <button type="submit" className="btn btn-primary" style={{ alignSelf: "flex-start" }}>Save custom fields</button>
+        </form>
+      )}
       {isAdmin && docCount === 0 && client.status !== "active" && !client.closedAt && (
         <section className="card form danger-zone" style={{ alignSelf: "start" }} aria-labelledby="delete-h">
           <h2 id="delete-h">Delete this business</h2>

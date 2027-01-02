@@ -18,6 +18,9 @@ const FIELDS_FOR: Record<string, (f: F) => string[]> = {
   ACCOUNT_NOT_IN_CHART: () => ["category"],
   OLD_DATE: () => ["date"],
   HANDWRITTEN: () => ["date", "total"],
+  CUSTOM_MISSING: (f) => (f.field ? [f.field] : []),
+  CUSTOM_UNKNOWN: (f) => (f.field ? [f.field] : []),
+  CUSTOM_UNSURE: (f) => (f.field ? [f.field] : []),
 };
 
 const num = (v: string | null) => (v === null ? null : Number(v));
@@ -53,5 +56,6 @@ export function toRow(e: Entry): EntryRow {
     fileKind: e.mimeType === "application/pdf" ? "PDF" : e.mimeType === "text/csv" ? "CSV" : e.mimeType.startsWith("image/") ? "Photo" : "Excel",
     duplicateOf: e.duplicateOf,
     lines: e.lines,
+    custom: e.custom ?? {},
   };
 }

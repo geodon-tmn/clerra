@@ -49,7 +49,8 @@ export async function GET(req: NextRequest) {
   if (!rec) return NextResponse.json({ error: "Not found." }, { status: 404 });
   const ids = new Set(rec.documentIds);
   const [entries, lists] = await Promise.all([listEntries(db, user, client.id), listImported(db, user, client.id)]);
-  const bills = entries.filter((e) => ids.has(e.id)).map(toExportBill);
+  const fields = client.customFields ?? [];
+  const bills = entries.filter((e) => ids.has(e.id)).map((e) => toExportBill(e, fields));
   const tax = taxNames(lists.taxCodes.map((t) => ({ name: t.name, rate: t.rate === null ? null : Number(t.rate) })));
   const { csv } = buildExport(rec.format as ExportFormat, bills, tax);
   return file(csv, rec.fileName);

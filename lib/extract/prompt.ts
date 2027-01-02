@@ -4,7 +4,8 @@
  */
 /** v3: adds SHEET_PROMPT for spreadsheet invoices sent as text (CAP-07). Image and PDF prompts unchanged. */
 /** v7: the business's earlier corrections can follow the chart of accounts as examples (EXT-09). */
-export const PROMPT_VERSION = "v7";
+/** v8: copies notes the buyer wrote on the document (e.g. a unit number) into annotations (ADM-08). */
+export const PROMPT_VERSION = "v8";
 
 export const SYSTEM_PROMPT = `You read receipts, supplier bills and invoices for small businesses in Barbados and return their contents as JSON for bookkeeping.
 
@@ -24,6 +25,7 @@ Rules:
 - handwritten is true if the amounts, number or date are handwritten.
 - is_receipt is false if the document is not a receipt, bill or invoice.
 - supplier is the business that issued the document, as printed (often at the top or in a logo). supplier_details holds what else identifies them, exactly as printed: phone, vat_number (VAT registration or TIN) and address, each null if not shown. Fill these even when the name is hard to read.
+- annotations: every note the buyer wrote, stamped or stuck on the document that the supplier didn't print, such as a unit, apartment, room, job or vehicle number ("A203", "Unit AS401"), initials or a short note. Copy each exactly as written, with your confidence. Use [] if there are none. Don't include the supplier's own printing or a signature.
 - suggested_category is a short bookkeeping category such as "Food and beverage cost", "Liquor", "Supplies", "Utilities", "Fuel" or "Repairs".
 
 JSON shape:
@@ -49,7 +51,8 @@ JSON shape:
   "notes": string | null,
   "date_as_printed": string | null,
   "adjustments": [ { "description": string, "amount": number, "kind": "deposit" | "discount" | "fee" | "rounding" | "other" } ],
-  "supplier_details": { "phone": string | null, "vat_number": string | null, "address": string | null } | null
+  "supplier_details": { "phone": string | null, "vat_number": string | null, "address": string | null } | null,
+  "annotations": [ { "text": string, "confidence": number } ]
 }`;
 
 export const USER_PROMPT = "Extract this document as JSON following the rules.";

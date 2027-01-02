@@ -13,7 +13,8 @@ import type { Database } from "@/db";
 import { documents, exportsLog, type User } from "@/db/schema";
 import { audit } from "./audit";
 import { listImported } from "./clients";
-import { entryStatus, listEntries, type Entry } from "./documents";
+import { customFieldsOf, entryStatus, listEntries, type Entry } from "./documents";
+import type { CustomField } from "./custom-fields";
 import { inPeriod, type Period } from "./months";
 
 export type ExportLine = {
@@ -46,9 +47,11 @@ export type ExportBill = {
   lines: ExportLine[];
   /** Other charges after VAT (deposit, discount, delivery, rounding): their own lines, without VAT. */
   adjustments?: { description: string; amount: number }[];
+  /** The business's custom fields with this bill's values, in the business's order (ADM-08). */
+  custom?: { label: string; value: string | null }[];
 };
 export type TaxNames = { standard: string; zero: string; other: string };
-export type ExportRow = { billNo: string; supplier: string; date: string; dueDate: string; account: string; description: string; printed: string; amount: number; taxCode: string; taxAmount: number; currency: string; memo: string; billId: string };
+export type ExportRow = { custom: (string | null)[]; billNo: string; supplier: string; date: string; dueDate: string; account: string; description: string; printed: string; amount: number; taxCode: string; taxAmount: number; currency: string; memo: string; billId: string };
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const close = (a: number, b: number) => Math.abs(a - b) <= SETTINGS.lineTolerance + 1e-9;
@@ -108,10 +111,11 @@ function goodsLines(b: ExportBill, tax: TaxNames): Booked[] {
 export function exportRows(bills: ExportBill[], tax: TaxNames): ExportRow[] {
   return bills.flatMap((b) => {
     const iso = b.date ?? barbadosDay(b.sentAt);
-    const memo = [`Clerra: ${b.fileName}`, !b.date ? (b.noDate ? "No date on the receipt; date sent used" : "Date missing; date sent used") : "", !b.billNo ? "No bill number on the receipt" : ""]
+    const memo = [...(b.custom ?? []).filter((c) => c.value).map((c) => `${c.label}: ${c.value}`), `Clerra: ${b.fileName}`, !b.date ? (b.noDate ? "No date on the receipt; date sent used" : "Date missing; date sent used") : "", !b.billNo ? "No bill number on the receipt" : ""]
       .filter(Boolean)
       .join(". ");
     return bookableLines(b, tax).map((l) => ({
+      custom: (b.custom ?? []).map((c) => c.value),
       billNo: b.billNo ?? standInBillNo(b.id),
       supplier: b.supplier ?? "Unknown supplier",
       date: ddmmyyyy(iso),
@@ -154,11 +158,13 @@ export function buildExport(format: ExportFormat, bills: ExportBill[], tax: TaxN
     return { csv, rows };
   }
   const byId = new Map(bills.map((b) => [b.id, b]));
+  // A column for each custom field (e.g. Unit), after the supplier (ADM-08).
+  const labels = (bills.find((b) => b.custom?.length)?.custom ?? []).map((c) => c.label);
   const csv = toCsv(
-    ["Bill no.", "Supplier", "Bill date", "Due date", "Account", "Description", "As printed", "Amount (excl. VAT)", "VAT code", "VAT", "Line total", "Bill subtotal", "Bill VAT", "Bill total", "Currency", "Paid", "Memo", "Clerra ID"],
+    ["Bill no.", "Supplier", ...labels, "Bill date", "Due date", "Account", "Description", "As printed", "Amount (excl. VAT)", "VAT code", "VAT", "Line total", "Bill subtotal", "Bill VAT", "Bill total", "Currency", "Paid", "Memo", "Clerra ID"],
     rows.map((r) => {
       const b = byId.get(r.billId)!;
-      return [r.billNo, r.supplier, r.date, r.dueDate, r.account, r.description, r.printed, r.amount, r.taxCode, r.taxAmount, r2(r.amount + r.taxAmount), b.subtotal ?? "", b.vat ?? "", b.total ?? "", r.currency, b.paymentStatus === "paid" ? "Yes" : b.paymentStatus === "unpaid" ? "No" : "", r.memo, r.billId];
+      return [r.billNo, r.supplier, ...labels.map((_, i) => r.custom[i] ?? ""), r.date, r.dueDate, r.account, r.description, r.printed, r.amount, r.taxCode, r.taxAmount, r2(r.amount + r.taxAmount), b.subtotal ?? "", b.vat ?? "", b.total ?? "", r.currency, b.paymentStatus === "paid" ? "Yes" : b.paymentStatus === "unpaid" ? "No" : "", r.memo, r.billId];
     }),
   );
   return { csv, rows };
@@ -169,8 +175,9 @@ export function buildExport(format: ExportFormat, bills: ExportBill[], tax: TaxN
 const monthOf = (e: Entry) => (e.docDate ?? e.createdAt.toLocaleDateString("en-CA", { timeZone: "America/Barbados" })).slice(0, 7);
 const num = (v: string | null) => (v === null ? null : Number(v));
 
-export function toExportBill(e: Entry): ExportBill {
+export function toExportBill(e: Entry, fields: CustomField[] = []): ExportBill {
   return {
+    custom: fields.map((f) => ({ label: f.label, value: (e.custom ?? {})[f.key] ?? null })),
     id: e.id,
     supplier: e.supplierName,
     billNo: e.billNo,
@@ -195,7 +202,7 @@ export function toExportBill(e: Entry): ExportBill {
  * counted, so the business can fix them first.
  */
 export async function planExport(db: Database, user: User, clientId: string, opts: { period: Period; onlyNew: boolean }) {
-  const [entries, lists] = await Promise.all([listEntries(db, user, clientId), listImported(db, user, clientId)]);
+  const [entries, lists, fields] = await Promise.all([listEntries(db, user, clientId), listImported(db, user, clientId), customFieldsOf(db, clientId)]);
   const inP = entries.filter((e) => inPeriod(monthOf(e), opts.period));
   const label = (e: Entry) => entryStatus(e).label;
   const chosen = inP.filter((e) => label(e) === "Ready" || (!opts.onlyNew && label(e) === "Exported"));
@@ -204,7 +211,7 @@ export async function planExport(db: Database, user: User, clientId: string, opt
     ? [...new Set(chosen.flatMap((e) => [e.category ?? "Uncategorised Expense", ...e.lines.map((l) => l.account).filter((x): x is string => !!x)]).filter((c) => !known.has(c.toLowerCase())))]
     : [];
   return {
-    bills: chosen.map(toExportBill),
+    bills: chosen.map((e) => toExportBill(e, fields)),
     tax: taxNames(lists.taxCodes.map((t) => ({ name: t.name, rate: t.rate === null ? null : Number(t.rate) }))),
     counts: {
       ready: inP.filter((e) => label(e) === "Ready").length,

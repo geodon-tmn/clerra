@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { changeField, confirmBill } from "@/app/app/statement/actions";
 import type { FieldChange } from "@/lib/documents";
 
-type Kind = "text" | "date" | "money" | "account";
+type Kind = "text" | "date" | "money" | "account" | "choice";
 type Field = FieldChange["field"];
 
 /**
@@ -13,10 +13,12 @@ type Field = FieldChange["field"];
  * leaving the box saves, Escape cancels. A value in red can be confirmed as it is with ✓.
  */
 export function Cell({
-  id, field, line, kind, value, display, flag = false, editable, label, noDateAllowed = false, missing = "Missing",
+  id, field, line, fieldKey, kind, value, display, flag = false, editable, label, noDateAllowed = false, missing = "Missing", listId,
 }: {
-  id: string; field: Field; line?: number; kind: Kind; value: string | number | null; display: string | null;
+  id: string; field: Field; line?: number; fieldKey?: string; kind: Kind; value: string | number | null; display: string | null;
   flag?: boolean; editable: boolean; label: string; noDateAllowed?: boolean; missing?: string;
+  /** For a choice: the datalist of allowed values. */
+  listId?: string;
 }) {
   const router = useRouter();
   const [editing, setEditing] = useState(false);
@@ -34,7 +36,7 @@ export function Cell({
     start(async () => {
       setError(null);
       setShown(optimistic);
-      const r = await changeField(id, { field, line, ...change });
+      const r = await changeField(id, { field, line, key: fieldKey, ...change });
       if ("error" in r) { setError(r.error); setShown(null); }
       router.refresh();
     });
@@ -64,7 +66,7 @@ export function Cell({
           ref={input}
           type={kind === "date" ? "date" : "text"}
           inputMode={kind === "money" ? "decimal" : undefined}
-          list={kind === "account" ? "account-list" : undefined}
+          list={kind === "account" ? "account-list" : kind === "choice" ? listId : undefined}
           aria-label={label}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
