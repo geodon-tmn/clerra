@@ -1,0 +1,1 @@
+CREATE INDEX "extractions_client_idx" ON "extractions" USING btree ("client_id","created_at");

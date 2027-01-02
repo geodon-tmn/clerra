@@ -259,7 +259,7 @@ export const extractions = pgTable(
     ms: integer("ms").notNull().default(0),
     createdAt: created(),
   },
-  (t) => [index("extractions_doc_idx").on(t.documentId, t.createdAt)],
+  (t) => [index("extractions_doc_idx").on(t.documentId, t.createdAt), index("extractions_client_idx").on(t.clientId, t.createdAt)],
 );
 
 export type Client = typeof clients.$inferSelect;

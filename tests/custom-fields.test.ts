@@ -7,7 +7,7 @@ import { createLoginToken } from "@/lib/auth/core";
 import { addPerson, addStarterAccounts, addStarterTaxCodes, createClient, Forbidden, saveCustomFields, setClientStatus } from "@/lib/clients";
 import { matchValue, norm, parseValues, resolveCustom, type CustomField } from "@/lib/custom-fields";
 import { acceptUpload, changeEntryField, listEntries, processDocument, recheckStale, entryStatus } from "@/lib/documents";
-import { buildExport, planExport } from "@/lib/exports";
+import { buildExport, planExport, toExportBill, totalsByField } from "@/lib/exports";
 import type { Provider } from "@/lib/extract/providers/types";
 import { memoryStore, setFileStore } from "@/lib/files";
 import { islandProduce } from "./fixtures";
@@ -105,6 +105,41 @@ describe("custom fields end to end (ADM-08)", () => {
     expect(head.slice(0, 3)).toEqual(["Bill no.", "Supplier", "Unit"]);
     expect(new Set(rows.map((r) => r[2]))).toEqual(new Set(["A302", "AS401"]));
     expect(buildExport("qbo", plan.bills, plan.tax).csv).toMatch(/Unit: A302/);
+  });
+
+  it("splits one receipt across units, with each item's amount and VAT (ADM-09)", async () => {
+    await saveCustomFields(db, admin, clientId, [{ label: "Unit", values: UNITS.join(","), required: true }]);
+    // Two units written: the reader can't choose, so it asks.
+    const id = await send([{ text: "A203", confidence: 0.9 }, { text: "A302", confidence: 0.9 }]);
+    let e = (await listEntries(db, owner, clientId)).find((x) => x.id === id)!;
+    expect(entryStatus(e).reasons.join(" ")).toMatch(/Set the unit on each item/);
+    // Tomatoes (30 + 5.25 VAT) to A203, onions (10 + 1.75 VAT) to A302.
+    await changeEntryField(db, owner, id, { field: "lineCustom", line: 0, key: "unit", value: "A203" });
+    e = (await listEntries(db, owner, clientId)).find((x) => x.id === id)!;
+    expect(e.lines.map((l) => l.custom.unit)).toEqual(["A203", null]);
+    expect(entryStatus(e).reasons.join(" ")).toMatch(/Some items have no unit/);
+    await changeEntryField(db, owner, id, { field: "lineCustom", line: 1, key: "unit", value: "a302" });
+    e = (await listEntries(db, owner, clientId)).find((x) => x.id === id)!;
+    expect(e.custom).toEqual({ unit: "A203 + A302" });
+    expect(entryStatus(e).label).toBe("Ready");
+
+    const tax = { standard: "VAT 17.5%", zero: "Zero", other: "Other" };
+    const by = totalsByField([toExportBill(e, [unit])], tax, 0);
+    expect(by.get("A203")).toMatchObject({ subtotal: 30, vat: 5.25, total: 35.25 });
+    expect(by.get("A302")).toMatchObject({ subtotal: 10, vat: 1.75, total: 11.75 });
+
+    const plan = await planExport(db, owner, clientId, { period: { year: 2026, month: 11 }, onlyNew: false });
+    const rows = buildExport("ledger", plan.bills, plan.tax).csv.trim().split("\r\n").slice(1).map((l) => l.split(","));
+    expect(rows.map((r) => r[2])).toEqual(["A203", "A302"]);
+    const qbo = buildExport("qbo", plan.bills, plan.tax).csv;
+    expect(qbo).toMatch(/Unit A203: /);
+    expect(qbo).toMatch(/Unit A302: /);
+
+    // One unit for the whole receipt again: the items stop carrying their own.
+    await changeEntryField(db, owner, id, { field: "custom", key: "unit", value: "A401" });
+    e = (await listEntries(db, owner, clientId)).find((x) => x.id === id)!;
+    expect(e.custom).toEqual({ unit: "A401" });
+    expect(e.lines.every((l) => !("unit" in l.custom))).toBe(true);
   });
 
   it("picks up units on receipts sent before the field was set up", async () => {

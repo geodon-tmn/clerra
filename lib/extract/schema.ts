@@ -24,6 +24,11 @@ export const Line = z.object({
   plain: z.string().nullable().optional(),
   /** This line's account when it differs from the bill's, named exactly as in the chart (EXP-05). */
   account: z.string().nullable().optional(),
+  /**
+   * This line's own custom field values, when one receipt covers several units, jobs or vehicles
+   * (ADM-09). Once a receipt is split, every line carries its own value.
+   */
+  custom: z.record(z.string(), z.string().nullable()).optional(),
 });
 export type Line = z.infer<typeof Line>;
 

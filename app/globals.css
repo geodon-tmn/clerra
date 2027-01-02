@@ -640,3 +640,6 @@ li.row-between:has(.setup-code) { flex-wrap: wrap; }
 .custom-fields textarea { width: 100%; font: inherit; }
 @media (max-width: 600px) { .statement.by-field .hide-sm { display: none; } }
 .statement.by-field { min-width: 0; }
+
+/* Show more (NFR-01): long lists arrive a page at a time. */
+.show-more { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 12px 16px; border-top: 1px solid var(--line); }
