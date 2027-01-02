@@ -20,7 +20,7 @@ import { fileStore, sha256 } from "./files";
 import { applySupplierNames, applyWording, supplierKey, supplierTrust, trustFlags, wasCorrected, type TrustEvidence } from "./extract/lessons";
 import { activeLessons, learnFromCorrection } from "./learning";
 import { SETTINGS } from "./settings";
-import { canonicalValue, resolveCustom, type CustomField } from "./custom-fields";
+import { canonicalValue, isSplit, resolveCustom, type CustomField } from "./custom-fields";
 
 export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
 
@@ -193,7 +193,7 @@ const summaryOf = (e: Extraction) => ({
 export const CHECKS_VERSION = 8;
 /** Longest a page waits for saved readings to be re-checked after an update; the rest follow on later visits. */
 /** Re-checking on a page visit is a fallback: the background worker does most of it (NFR-01). */
-const RECHECK_BUDGET_MS = 1500;
+const RECHECK_BUDGET_MS = 800;
 /** Readings tried before a document is marked "Couldn't read". */
 export const MAX_ATTEMPTS = 3;
 const NO_MODEL = "Waiting for the AI model to be set up (ANTHROPIC_API_KEY and ANTHROPIC_MODEL in Secrets).";
@@ -627,6 +627,8 @@ export async function updateEntry(db: Database, user: User, id: string, input: E
           confidence: 1,
           plain: old && old.description === l.description ? (old.plain ?? null) : null,
           account: old?.account ?? null,
+          // Keep each item's own unit when the receipt is split (ADM-09).
+          ...(old?.custom ? { custom: old.custom } : {}),
         };
       }),
   };
@@ -654,7 +656,7 @@ export async function updateEntry(db: Database, user: User, id: string, input: E
  */
 const HEADER_KEY = { supplier: "supplier", date: "date", billNo: "bill_no", category: "suggested_category", paymentStatus: "payment_status", subtotal: "subtotal", vat: "vat", total: "total" } as const;
 export const FieldChange = z.object({
-  field: z.enum(["supplier", "date", "billNo", "category", "paymentStatus", "subtotal", "vat", "total", "lineDescription", "lineAmount", "lineAccount", "custom"]),
+  field: z.enum(["supplier", "date", "billNo", "category", "paymentStatus", "subtotal", "vat", "total", "lineDescription", "lineAmount", "lineAccount", "custom", "lineCustom"]),
   line: z.number().int().min(0).max(299).optional(),
   /** For a custom field (ADM-08): which one. */
   key: z.string().max(40).optional(),
@@ -703,6 +705,27 @@ export async function changeEntryField(db: Database, user: User, id: string, inp
       if (typed !== null && value === null) throw new UploadError(`Choose a ${def.label.toLowerCase()} from the list.`);
     } else if (value === null) throw new UploadError(`There's no ${def.label.toLowerCase()} to confirm yet. Add it.`);
     entry.custom = { ...(entry.custom ?? {}), [def.key]: { value, confidence: 1 } };
+    // One value for the whole receipt again: the items stop carrying their own (ADM-09).
+    entry.lines = entry.lines.map((l) => {
+      if (!l.custom || !(def.key in l.custom)) return l;
+      const { [def.key]: _drop, ...rest } = l.custom;
+      return { ...l, custom: Object.keys(rest).length ? rest : undefined };
+    });
+  } else if (c.field === "lineCustom") {
+    // ADM-09: one receipt covering several units. The first time, every item takes the receipt's
+    // current value, so each then carries its own; then this item gets the new one.
+    const def = (await customFieldsOf(db, doc.clientId)).find((f) => f.key === c.key);
+    if (!def) throw new UploadError("That field isn't set up for this business any more.");
+    const i = c.line ?? -1;
+    if (!entry.lines[i]) throw new UploadError("That item isn't on this bill any more.");
+    const typed = text(c.value);
+    const value = typed === null ? null : canonicalValue(def, typed);
+    if (typed !== null && value === null) throw new UploadError(`Choose a ${def.label.toLowerCase()} from the list.`);
+    const whole = isSplit(entry.lines, def.key) ? null : ((doc.custom ?? {})[def.key] ?? null);
+    entry.lines = entry.lines.map((l, k) => ({
+      ...l,
+      custom: { ...(l.custom ?? {}), [def.key]: k === i ? value : l.custom && def.key in l.custom ? l.custom[def.key] : whole },
+    }));
   } else if (c.field === "lineDescription" || c.field === "lineAmount" || c.field === "lineAccount") {
     const i = c.line ?? -1;
     const line = entry.lines[i];
@@ -890,6 +913,8 @@ export type EntryLine = {
   taxCode: string | null;
   taxAmount: number | null;
   confidence: number;
+  /** This line's own custom field values when the receipt is split across units (ADM-09). */
+  custom: Record<string, string | null>;
 };
 export type Entry = Document & {
   /** Corrected or confirmed by Clerra staff (outsourced review). */
@@ -938,7 +963,7 @@ export function checksForEntry(entry: Extraction, today: Date) {
  * Background re-check (NFR-01): readings checked by an older version of the checks, a batch at a
  * time, one business at a time, so page visits rarely have to. Returns how many were done.
  */
-export async function recheckStale(db: Database, limit = 40): Promise<number> {
+export async function recheckStale(db: Database, limit = 100): Promise<number> {
   const stale = await db
     .select()
     .from(documents)
@@ -1003,19 +1028,21 @@ export async function listEntries(db: Database, user: User, clientId: string, op
       }
     }
   }
-  const ids = docs.filter((d) => d.status === "checking").map((d) => d.id);
+  // Only entries nobody has changed need their reading (changed ones carry their own), and only
+  // the newest reading of each (NFR-01): one row per document, not every reading ever made.
+  const ids = docs.filter((d) => d.status === "checking" && !d.entry).map((d) => d.id);
   const latest = new Map<string, Extraction>();
-  if (ids.length) {
+  for (let i = 0; i < ids.length; i += 500) {
     const runs = await db
-      .select({ documentId: extractions.documentId, result: extractions.result, createdAt: extractions.createdAt })
+      .selectDistinctOn([extractions.documentId], { documentId: extractions.documentId, result: extractions.result })
       .from(extractions)
-      .where(and(inArray(extractions.documentId, ids), isNotNull(extractions.result)))
-      .orderBy(desc(extractions.createdAt));
-    for (const r of runs) if (!latest.has(r.documentId)) latest.set(r.documentId, r.result as Extraction);
+      .where(and(inArray(extractions.documentId, ids.slice(i, i + 500)), isNotNull(extractions.result)))
+      .orderBy(extractions.documentId, desc(extractions.createdAt));
+    for (const r of runs) latest.set(r.documentId, r.result as Extraction);
   }
   // Fill the newer summary columns for entries read before they existed.
   for (const d of docs) {
-    const e = latest.get(d.id);
+    const e = (d.entry as Extraction | null) ?? latest.get(d.id);
     if (e && d.lineCount === null) {
       const s = summaryOf(e);
       const patch = { subtotal: money2(s.subtotal), vat: money2(s.vat), category: s.category, paymentStatus: s.paymentStatus, lineCount: s.lineCount };
@@ -1036,7 +1063,7 @@ export async function listEntries(db: Database, user: User, clientId: string, op
     byClerra: (!!d.editedBy && byClerra.has(d.editedBy)) || (!!d.reviewedBy && byClerra.has(d.reviewedBy)),
     noDate: confirmedNoDate(d.entry as Extraction | null),
     adjustments: (((d.entry as Extraction | null) ?? latest.get(d.id))?.adjustments ?? []).map((a) => ({ description: a.description, amount: a.amount, kind: a.kind })),
-    lines: (((d.entry as Extraction | null) ?? latest.get(d.id))?.lines ?? []).map((l) => ({ description: l.description, plain: plainLine(l), account: l.account ?? null, quantity: l.quantity, amount: l.amount, taxCode: l.tax_code, taxAmount: l.tax_amount, confidence: l.confidence })),
+    lines: (((d.entry as Extraction | null) ?? latest.get(d.id))?.lines ?? []).map((l) => ({ description: l.description, plain: plainLine(l), account: l.account ?? null, quantity: l.quantity, amount: l.amount, taxCode: l.tax_code, taxAmount: l.tax_amount, confidence: l.confidence, custom: l.custom ?? {} })),
   }));
 }
 

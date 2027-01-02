@@ -5,6 +5,8 @@ import { toRow } from "@/components/app/entries";
 import { amount, billDate, needsAttention, shortDay, vatCodeLabel, type EntryRow } from "@/components/app/format";
 import { PeriodPicker } from "@/components/app/PeriodPicker";
 import { appContext, clientEntries } from "@/lib/app";
+import { isSplit } from "@/lib/custom-fields";
+import { taxNames, toExportBill, totalsByField } from "@/lib/exports";
 import { listImported } from "@/lib/clients";
 import { inPeriod, periodLabel, periodQuery, pickPeriod, yearOptions } from "@/lib/months";
 
@@ -16,33 +18,57 @@ const matches = (r: EntryRow, q: string) =>
  * totals, laid out like the bookkeeper's import sheet. What needs attention is in red. Bills
  * still being read are listed too.
  */
-export default async function Statement({ searchParams }: { searchParams: Promise<{ month?: string; year?: string; view?: string; q?: string }> }) {
+/** Bills sent to the browser at a time (NFR-01); the totals always cover the whole period. */
+const PAGE = 100;
+
+export default async function Statement({ searchParams }: { searchParams: Promise<{ month?: string; year?: string; view?: string; q?: string; show?: string }> }) {
   const { user, client } = await appContext();
   const sp = await searchParams;
   const period = pickPeriod(sp);
   const view = sp.view === "bills" ? "bills" : "lines";
   const q = sp.q?.trim().toLowerCase() ?? "";
-  const all = client ? (await clientEntries()).map(toRow) : [];
+  const raw = client ? await clientEntries() : [];
+  const all = raw.map(toRow);
   const bills = all.filter((r) => inPeriod(r.month, period) && (!q || matches(r, q)));
+  // Bills view: 100 bills a page. Line items view: whole bills up to about 200 items a page, as
+  // every item has its own editable cells (NFR-01).
+  const show = Math.max(PAGE, Math.min(5000, Number(sp.show) || PAGE));
+  const shown = view === "bills" ? bills.slice(0, show) : (() => {
+    const out: EntryRow[] = [];
+    let items = 0;
+    for (const r of bills) {
+      if (out.length && items + Math.max(1, r.lines.length) > show * 2) break;
+      out.push(r);
+      items += Math.max(1, r.lines.length);
+    }
+    return out;
+  })();
   const lineCount = bills.reduce((n, r) => n + Math.max(1, r.lines.length), 0);
   const bbd = bills.filter((r) => r.currency === "BBD");
   const sum = (k: "subtotal" | "vat" | "total") => bbd.reduce((t, r) => t + (r[k] ?? 0), 0);
   const attention = bills.filter(needsAttention).length;
-  const link = (v: string) => `/app/statement?${periodQuery(period)}&view=${v}${q ? `&q=${encodeURIComponent(q)}` : ""}`;
+  const link = (v: string, more = "") => `/app/statement?${periodQuery(period)}&view=${v}${q ? `&q=${encodeURIComponent(q)}` : ""}${more}`;
   const f = (r: EntryRow, k: string) => r.flagFields.includes(k);
-  const accounts = client ? (await listImported(await getDb(), user, client.id)).accounts.map((a) => a.fullName) : [];
+  const lists = client ? await listImported(await getDb(), user, client.id) : null;
+  const accounts = lists ? lists.accounts.map((a) => a.fullName) : [];
   const busy = (r: EntryRow) => r.status.label === "Processing";
   // The business's own fields, such as Unit (ADM-08): a column each, after the supplier.
   const fields = client?.customFields ?? [];
-  const CustomCells = ({ r, first = true }: { r: EntryRow; first?: boolean }) => (
+  // In the bills view the value is the whole receipt's; in the line items view each item has its
+  // own, so one receipt can be split across units (ADM-09).
+  const CustomCells = ({ r, line }: { r: EntryRow; line?: number }) => (
     <>
-      {fields.map((cf) => (
-        <td key={cf.key} className="nowrap">
-          {first ? (
-            <Cell id={r.id} field="custom" fieldKey={cf.key} kind={cf.values.length ? "choice" : "text"} listId={`custom-${cf.key}`} label={cf.label} value={r.custom[cf.key] ?? null} display={r.custom[cf.key] ?? null} flag={f(r, `custom.${cf.key}`)} missing={`Add ${cf.label.toLowerCase()}`} editable={r.canEdit && !busy(r)} />
-          ) : <span className="muted">{r.custom[cf.key] ?? ""}</span>}
-        </td>
-      ))}
+      {fields.map((cf) => {
+        const l = line === undefined ? undefined : r.lines[line];
+        const split = isSplit(r.lines, cf.key);
+        const value = l ? (split ? (l.custom[cf.key] ?? null) : (r.custom[cf.key] ?? null)) : (r.custom[cf.key] ?? null);
+        const flag = f(r, `custom.${cf.key}`) && (!l || !split || value === null);
+        return (
+          <td key={cf.key} className="nowrap">
+            <Cell id={r.id} field={l ? "lineCustom" : "custom"} line={l ? line : undefined} fieldKey={cf.key} kind={cf.values.length ? "choice" : "text"} listId={`custom-${cf.key}`} label={l ? `Item ${line! + 1} ${cf.label.toLowerCase()}` : cf.label} value={value} display={value} flag={flag} missing={`Add ${cf.label.toLowerCase()}`} editable={r.canEdit && !busy(r)} />
+          </td>
+        );
+      })}
     </>
   );
   const customHeads = fields.map((cf) => <th key={cf.key} scope="col">{cf.label}</th>);
@@ -101,7 +127,7 @@ export default async function Statement({ searchParams }: { searchParams: Promis
           {q && <Link href={`/app/statement?${periodQuery(period)}&view=${view}`} className="btn btn-quiet">Clear</Link>}
         </form>
 
-        {bills.some((r) => r.canEdit) && <p className="muted small table-hint">Click a value to change it. Press ✓ beside a value in red if it&rsquo;s right as it is.</p>}
+        {bills.some((r) => r.canEdit) && <p className="muted small table-hint">Click a value to change it. Press ✓ beside a value in red if it&rsquo;s right as it is.{fields.length > 0 && (view === "lines" ? ` One receipt for several ${fields[0].label.toLowerCase()}s? Set the ${fields[0].label.toLowerCase()} on each item.` : ` One receipt for several ${fields[0].label.toLowerCase()}s? Open Line items and set the ${fields[0].label.toLowerCase()} on each item.`)}</p>}
         <datalist id="account-list">{accounts.map((a) => <option key={a} value={a} />)}</datalist>
         {fields.filter((cf) => cf.values.length).map((cf) => <datalist key={cf.key} id={`custom-${cf.key}`}>{cf.values.map((v) => <option key={v} value={v} />)}</datalist>)}
         {bills.length === 0 ? (
@@ -117,14 +143,14 @@ export default async function Statement({ searchParams }: { searchParams: Promis
                   </tr>
                 </thead>
                 <tbody>
-                  {bills.flatMap((r) => {
+                  {shown.flatMap((r) => {
                     const flaggedLines = f(r, "lines");
                     const lines = r.lines.length ? r.lines : [null];
                     return lines.map((l, i) => (
                       <tr key={`${r.id}-${i}`} className={`${r.status.tone === "error" ? "row-attn" : ""}${i === 0 ? " bill-start" : ""}`}>
                         <td><BillNo r={r} /></td>
                         <td>{i === 0 ? C.supplier(r) : <span className="muted">{r.supplier}</span>}</td>
-                        <CustomCells r={r} first={i === 0} />
+                        <CustomCells r={r} line={l ? i : undefined} />
                         <td className="nowrap">{i === 0 ? C.date(r) : <span className="muted">{shortDay(billDate(r))}</span>}</td>
                         <td className="nowrap">{due(r)}</td>
                         <td className="wrap">
@@ -157,7 +183,7 @@ export default async function Statement({ searchParams }: { searchParams: Promis
                   </tr>
                 </thead>
                 <tbody>
-                  {bills.map((r) => (
+                  {shown.map((r) => (
                     <tr key={r.id} className={r.status.tone === "error" ? "row-attn" : undefined}>
                       <td><BillNo r={r} /></td>
                       <td>{C.supplier(r)}</td>
@@ -176,6 +202,12 @@ export default async function Statement({ searchParams }: { searchParams: Promis
             )}
           </div>
         )}
+        {bills.length > shown.length && (
+          <div className="show-more">
+            <span className="muted small">Showing {shown.length} of {bills.length} bills. The totals below cover all of them.</span>
+            <Link href={link(view, `&show=${show + PAGE}`)} className="btn btn-quiet" scroll={false}>Show {Math.min(PAGE, bills.length - shown.length)} more</Link>
+          </div>
+        )}
         {bills.length > 0 && (
           <div className="statement-foot">
             <span>{bills.length} {bills.length === 1 ? "bill" : "bills"} · {lineCount} line {lineCount === 1 ? "item" : "items"}</span>
@@ -190,13 +222,11 @@ export default async function Statement({ searchParams }: { searchParams: Promis
 
       {fields.length > 0 && bills.length > 0 && fields.map((cf) => {
         // Totals by value, for reconciling each unit, job or vehicle (ADM-08). BBD bills only, like the totals above.
-        const groups = new Map<string, { bills: number; subtotal: number; vat: number; total: number }>();
-        for (const r of bbd) {
-          const k = r.custom[cf.key] ?? "";
-          const g = groups.get(k) ?? { bills: 0, subtotal: 0, vat: 0, total: 0 };
-          g.bills++; g.subtotal += r.subtotal ?? 0; g.vat += r.vat ?? 0; g.total += r.total ?? 0;
-          groups.set(k, g);
-        }
+        // Each item's amount and VAT go to its own unit, so a split receipt counts in each (ADM-09).
+        const ids = new Set(bbd.map((r) => r.id));
+        const tax = taxNames((lists?.taxCodes ?? []).map((t) => ({ name: t.name, rate: t.rate === null ? null : Number(t.rate) })));
+        const byValue = totalsByField(raw.filter((e) => ids.has(e.id)).map((e) => toExportBill(e, fields)), tax, fields.indexOf(cf));
+        const groups = new Map([...byValue].map(([k, g]) => [k, { bills: g.bills.size, subtotal: g.subtotal, vat: g.vat, total: g.total }]));
         const rows = [...groups].sort(([a], [b]) => (a === "" ? 1 : b === "" ? -1 : a.localeCompare(b, undefined, { numeric: true })));
         return (
           <section key={cf.key} className="card card-flush" aria-labelledby={`by-${cf.key}`}>
@@ -207,7 +237,7 @@ export default async function Statement({ searchParams }: { searchParams: Promis
                 <tbody>
                   {rows.map(([k, g]) => (
                     <tr key={k || "none"} className={k ? undefined : "row-attn"}>
-                      <td>{k ? <Link href={`/app/statement?${periodQuery(period)}&view=${view}&q=${encodeURIComponent(k)}`}>{k}</Link> : <span className="attn">No {cf.label.toLowerCase()}</span>}</td>
+                      <td>{k ? <Link href={`/app/statement?${periodQuery(period)}&view=lines&q=${encodeURIComponent(k)}`}>{k}</Link> : <span className="attn">No {cf.label.toLowerCase()}</span>}</td>
                       <td className="r num">{g.bills}</td>
                       <td className="r num hide-sm">{amount(g.subtotal)}</td>
                       <td className="r num hide-sm">{amount(g.vat)}</td>

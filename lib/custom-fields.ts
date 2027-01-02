@@ -86,7 +86,36 @@ export function canonicalValue(field: CustomField, typed: string): string | null
  */
 export function resolveCustom(
   fields: CustomField[],
-  reading: { annotations?: Annotation[] | null; custom?: CustomEntry | null; notes?: string | null },
+  reading: { annotations?: Annotation[] | null; custom?: CustomEntry | null; notes?: string | null; lines?: { custom?: Record<string, string | null> }[] },
+): { values: CustomValues; flags: CustomFlag[] } {
+  const bill = resolveBill(fields, reading);
+  // A receipt split across units (ADM-09): each line has its own value, and the bill shows them all.
+  const lines = reading.lines ?? [];
+  const values = { ...bill.values };
+  let flags = bill.flags;
+  for (const f of fields) {
+    if (!isSplit(lines, f.key)) continue;
+    const field = `custom.${f.key}`;
+    flags = flags.filter((x) => x.field !== field);
+    const own = lines.map((l) => l.custom?.[f.key] ?? null);
+    values[f.key] = splitLabel(own);
+    if (f.required && own.some((v) => v === null)) flags.push({ code: "CUSTOM_MISSING", field, message: `Some items have no ${f.label.toLowerCase()}. Add it to each.` });
+  }
+  return { values, flags };
+}
+
+/** Whether a receipt's lines carry their own values for a field (it's split, ADM-09). */
+export const isSplit = (lines: { custom?: Record<string, string | null> | null }[], key: string) => lines.some((l) => l.custom && key in l.custom);
+
+/** "A203 + A302": each value once, in list order as written. */
+export function splitLabel(values: (string | null)[]) {
+  const seen = [...new Set(values.filter((v): v is string => !!v))];
+  return seen.length ? seen.join(" + ") : null;
+}
+
+function resolveBill(
+  fields: CustomField[],
+  reading: { annotations?: Annotation[] | null; custom?: CustomEntry | null },
 ): { values: CustomValues; flags: CustomFlag[] } {
   const values: CustomValues = {};
   const flags: CustomFlag[] = [];
@@ -120,7 +149,7 @@ export function resolveCustom(
       if (confidence < CUSTOM_SURE) flags.push({ code: "CUSTOM_UNSURE", field, message: `The ${f.label.toLowerCase()} looks like ${value}, but was hard to read. Check it.` });
     } else {
       values[f.key] = null;
-      if (hits.size > 1) flags.push({ code: "CUSTOM_UNKNOWN", field, message: `More than one ${f.label.toLowerCase()} written (${[...hits.keys()].join(", ")}). Choose one.` });
+      if (hits.size > 1) flags.push({ code: "CUSTOM_UNKNOWN", field, message: `More than one ${f.label.toLowerCase()} written (${[...hits.keys()].join(", ")}). Set the ${f.label.toLowerCase()} on each item, or choose one for the whole receipt.` });
       else if (unmatched.length) flags.push({ code: "CUSTOM_UNKNOWN", field, message: `${f.label} "${unmatched[0]}" isn't on your list. Choose one.` });
       else if (f.required) flags.push({ code: "CUSTOM_MISSING", field, message: `No ${f.label.toLowerCase()} written on the receipt. Add it.` });
     }

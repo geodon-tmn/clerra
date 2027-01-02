@@ -14,10 +14,12 @@ import { documents, exportsLog, type User } from "@/db/schema";
 import { audit } from "./audit";
 import { listImported } from "./clients";
 import { customFieldsOf, entryStatus, listEntries, type Entry } from "./documents";
-import type { CustomField } from "./custom-fields";
+import { isSplit, type CustomField } from "./custom-fields";
 import { inPeriod, type Period } from "./months";
 
 export type ExportLine = {
+  /** This line's custom field values, in the bill's field order (ADM-09). */
+  custom?: (string | null)[];
   description: string;
   amount: number | null;
   taxCode: string | null;
@@ -27,7 +29,7 @@ export type ExportLine = {
   /** The line's own account when it differs from the bill's. */
   account?: string | null;
 };
-type Booked = { description: string; printed: string; account: string | null; amount: number; taxCode: string; taxAmount: number };
+type Booked = { custom: (string | null)[]; description: string; printed: string; account: string | null; amount: number; taxCode: string; taxAmount: number };
 export type ExportBill = {
   id: string;
   supplier: string | null;
@@ -49,9 +51,11 @@ export type ExportBill = {
   adjustments?: { description: string; amount: number }[];
   /** The business's custom fields with this bill's values, in the business's order (ADM-08). */
   custom?: { label: string; value: string | null }[];
+  /** Whether the lines carry their own values, field by field (a receipt split across units, ADM-09). */
+  split?: boolean[];
 };
 export type TaxNames = { standard: string; zero: string; other: string };
-export type ExportRow = { custom: (string | null)[]; billNo: string; supplier: string; date: string; dueDate: string; account: string; description: string; printed: string; amount: number; taxCode: string; taxAmount: number; currency: string; memo: string; billId: string };
+export type ExportRow = { custom: (string | null)[]; split: boolean; labels: string[]; billNo: string; supplier: string; date: string; dueDate: string; account: string; description: string; printed: string; amount: number; taxCode: string; taxAmount: number; currency: string; memo: string; billId: string };
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const close = (a: number, b: number) => Math.abs(a - b) <= SETTINGS.lineTolerance + 1e-9;
@@ -76,9 +80,13 @@ export const standInBillNo = (id: string) => `CLR-${id.replace(/-/g, "").slice(0
  * lines, or they don't add up) the bill goes in as one line for its subtotal.
  */
 export function bookableLines(b: ExportBill, tax: TaxNames): Booked[] {
-  const extras = (b.adjustments ?? []).filter((a) => a.amount !== 0).map((a) => ({ description: a.description, printed: a.description, account: null, amount: r2(a.amount), taxCode: tax.zero, taxAmount: 0 }));
+  const extras = (b.adjustments ?? []).filter((a) => a.amount !== 0).map((a) => ({ custom: billValues(b), description: a.description, printed: a.description, account: null, amount: r2(a.amount), taxCode: tax.zero, taxAmount: 0 }));
   return [...goodsLines(b, tax), ...extras];
 }
+
+/** The bill's own values for lines that don't carry theirs: none for a field the bill is split on. */
+const billValues = (b: ExportBill) => (b.custom ?? []).map((c, i) => (b.split?.[i] ? null : c.value));
+const lineValues = (b: ExportBill, l: ExportLine) => (b.custom ?? []).map((c, i) => (b.split?.[i] ? (l.custom?.[i] ?? null) : c.value));
 
 const say = (l: ExportLine) => (l.plain?.trim() ? l.plain.trim() : l.description);
 
@@ -93,18 +101,18 @@ function goodsLines(b: ExportBill, tax: TaxNames): Booked[] {
   if (lines.length && subtotal !== null && close(sum, subtotal)) {
     return lines.map((l) => {
       const t = l.taxAmount ?? (l.taxCode === "VAT_17_5" ? r2((l.amount ?? 0) * SETTINGS.vatRate) : 0);
-      return { description: say(l), printed: l.description, account: l.account ?? null, amount: r2(l.amount ?? 0), taxCode: code(l.taxCode, t), taxAmount: r2(t) };
+      return { custom: lineValues(b, l), description: say(l), printed: l.description, account: l.account ?? null, amount: r2(l.amount ?? 0), taxCode: code(l.taxCode, t), taxAmount: r2(t) };
     });
   }
   if (lines.length && goodsTotal !== null && close(sum, goodsTotal) && vat > 0) {
     return lines.map((l) => {
       const gross = l.amount ?? 0;
       const t = l.taxCode === "VAT_17_5" ? r2(l.taxAmount ?? (gross * SETTINGS.vatRate) / (1 + SETTINGS.vatRate)) : l.taxCode === null ? 0 : r2(l.taxAmount ?? 0);
-      return { description: say(l), printed: l.description, account: l.account ?? null, amount: r2(gross - t), taxCode: code(l.taxCode, t), taxAmount: t };
+      return { custom: lineValues(b, l), description: say(l), printed: l.description, account: l.account ?? null, amount: r2(gross - t), taxCode: code(l.taxCode, t), taxAmount: t };
     });
   }
   const desc = lines.length ? lines.map(say).filter(Boolean).slice(0, 5).join("; ") : "Purchases as per bill";
-  return [{ description: desc.slice(0, 300), printed: lines.map((l) => l.description).join("; ").slice(0, 300), account: null, amount: r2(subtotal ?? 0), taxCode: vat > 0 ? tax.standard : tax.zero, taxAmount: r2(vat) }];
+  return [{ custom: billValues(b), description: desc.slice(0, 300), printed: lines.map((l) => l.description).join("; ").slice(0, 300), account: null, amount: r2(subtotal ?? 0), taxCode: vat > 0 ? tax.standard : tax.zero, taxAmount: r2(vat) }];
 }
 
 /** One row per line, every row carrying its bill's number, supplier, date and account. */
@@ -115,7 +123,9 @@ export function exportRows(bills: ExportBill[], tax: TaxNames): ExportRow[] {
       .filter(Boolean)
       .join(". ");
     return bookableLines(b, tax).map((l) => ({
-      custom: (b.custom ?? []).map((c) => c.value),
+      custom: l.custom,
+      split: (b.split ?? []).some(Boolean),
+      labels: (b.custom ?? []).map((c) => c.label),
       billNo: b.billNo ?? standInBillNo(b.id),
       supplier: b.supplier ?? "Unknown supplier",
       date: ddmmyyyy(iso),
@@ -153,7 +163,7 @@ export function buildExport(format: ExportFormat, bills: ExportBill[], tax: TaxN
   if (format === "qbo") {
     const csv = toCsv(
       ["Bill No", "Supplier", "Bill Date", "Due Date", "Account", "Line Description", "Line Amount", "Line Tax Code", "Line Tax Amount", "Memo", "Currency"],
-      rows.map((r) => [r.billNo, r.supplier, r.date, r.dueDate, r.account, r.description, r.amount, r.taxCode, r.taxAmount, r.memo, r.currency]),
+      rows.map((r) => [r.billNo, r.supplier, r.date, r.dueDate, r.account, r.split ? `${r.custom.map((v, i) => (v ? `${r.labels[i]} ${v}: ` : "")).join("")}${r.description}` : r.description, r.amount, r.taxCode, r.taxAmount, r.memo, r.currency]),
     );
     return { csv, rows };
   }
@@ -178,6 +188,7 @@ const num = (v: string | null) => (v === null ? null : Number(v));
 export function toExportBill(e: Entry, fields: CustomField[] = []): ExportBill {
   return {
     custom: fields.map((f) => ({ label: f.label, value: (e.custom ?? {})[f.key] ?? null })),
+    split: fields.map((f) => isSplit(e.lines, f.key)),
     id: e.id,
     supplier: e.supplierName,
     billNo: e.billNo,
@@ -192,7 +203,7 @@ export function toExportBill(e: Entry, fields: CustomField[] = []): ExportBill {
     paymentStatus: e.paymentStatus === "paid" || e.paymentStatus === "unpaid" ? e.paymentStatus : null,
     fileName: e.fileName,
     adjustments: e.adjustments.map((a) => ({ description: a.description, amount: a.amount })),
-    lines: e.lines.map((l) => ({ description: l.description, plain: l.plain, account: l.account, amount: l.amount, taxCode: l.taxCode, taxAmount: l.taxAmount })),
+    lines: e.lines.map((l) => ({ custom: fields.map((f) => l.custom?.[f.key] ?? null), description: l.description, plain: l.plain, account: l.account, amount: l.amount, taxCode: l.taxCode, taxAmount: l.taxAmount })),
   };
 }
 
@@ -251,4 +262,24 @@ export async function listExports(db: Database, clientId: string, limit = 20) {
 export function exportFileName(format: ExportFormat, business: string, period: string) {
   const clean = (s: string) => s.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "");
   return `Clerra-${format === "qbo" ? "QuickBooks-bills" : "ledger"}-${clean(business)}-${clean(period)}.csv`;
+}
+
+/**
+ * Totals by a custom field's value (ADM-08, ADM-09): each bill's bookable lines, with their own
+ * VAT, go to the value on that line, so a receipt split across units lands in each unit.
+ */
+export function totalsByField(bills: ExportBill[], tax: TaxNames, index: number) {
+  const out = new Map<string, { bills: Set<string>; subtotal: number; vat: number; total: number }>();
+  for (const b of bills) {
+    for (const l of bookableLines(b, tax)) {
+      const k = l.custom[index] ?? "";
+      const g = out.get(k) ?? { bills: new Set<string>(), subtotal: 0, vat: 0, total: 0 };
+      g.bills.add(b.id);
+      g.subtotal = r2(g.subtotal + l.amount);
+      g.vat = r2(g.vat + l.taxAmount);
+      g.total = r2(g.total + l.amount + l.taxAmount);
+      out.set(k, g);
+    }
+  }
+  return out;
 }

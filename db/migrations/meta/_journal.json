@@ -120,6 +120,13 @@
       "when": 1798686360440,
       "tag": "0016_custom_fields",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798899627162,
+      "tag": "0017_speed_indexes",
+      "breakpoints": true
     }
   ]
 }

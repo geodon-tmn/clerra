@@ -18,7 +18,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const client = await getClient(db, user, id).catch(() => null);
   if (!client?.managedReview) return redirectHere(NextResponse, `/admin/businesses/${id}?error=${encodeURIComponent("Turn on Outsourced review for this business first.")}`);
   await audit(db, { userId: user.id, clientId: id, objectType: "client", objectId: id, action: "open_for_review" });
-  const res = redirectHere(NextResponse, "/app/attention");
+  const res = redirectHere(NextResponse, "/app");
   res.cookies.set(ACTING_COOKIE, id, { httpOnly: true, sameSite: "lax", secure: isHttps(req), path: "/", maxAge: ACTING_HOURS * 3600 });
   return res;
 }

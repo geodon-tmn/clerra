@@ -1,23 +1,27 @@
 import Link from "next/link";
-import { getDb } from "@/db";
 import { EntriesTable } from "@/components/app/EntriesTable";
 import { toRow } from "@/components/app/entries";
-import { needsAttention } from "@/components/app/format";
+import { needsAttention, type EntryRow } from "@/components/app/format";
 import { PeriodPicker } from "@/components/app/PeriodPicker";
 import { appContext, clientEntries } from "@/lib/app";
-import { listEntries } from "@/lib/documents";
 import { inPeriod, periodQuery, pickPeriod, yearOptions } from "@/lib/months";
 
 /** Every document the business has sent, with what was read and the receipt attached (POR-04, POR-07). */
-export default async function Documents({ searchParams }: { searchParams: Promise<{ month?: string; year?: string; q?: string; deleted?: string }> }) {
-  const { user, client, acting } = await appContext();
+/** Documents sent to the browser at a time (NFR-01). */
+const PAGE = 50;
+
+const hit = (r: EntryRow, q: string) => [r.supplier, r.billNo, r.fileName, r.total?.toFixed(2), r.category, ...Object.values(r.custom)].some((v) => v && String(v).toLowerCase().includes(q));
+
+export default async function Documents({ searchParams }: { searchParams: Promise<{ month?: string; year?: string; q?: string; deleted?: string; show?: string }> }) {
+  const { client, acting } = await appContext();
   const sp = await searchParams;
   const period = pickPeriod(sp, "all");
   const q = sp.q?.trim() || undefined;
   const all = client ? (await clientEntries()).map(toRow) : [];
-  const shown = client && q ? (await listEntries(await getDb(), user, client.id, { q })).map(toRow) : all;
-  const rows = shown.filter((r) => inPeriod(r.month, period));
+  const rows = all.filter((r) => inPeriod(r.month, period) && (!q || hit(r, q.toLowerCase())));
   const attention = rows.filter(needsAttention).length;
+  const show = Math.max(PAGE, Math.min(5000, Number(sp.show) || PAGE));
+  const more = `/app/documents?${periodQuery(period)}${q ? `&q=${encodeURIComponent(q)}` : ""}&show=${show + PAGE}`;
 
   return (
     <>
@@ -51,7 +55,15 @@ export default async function Documents({ searchParams }: { searchParams: Promis
         ) : rows.length === 0 ? (
           <p className="empty" style={{ margin: 0 }}>No documents match. <Link href="/app/documents">Show all</Link></p>
         ) : (
-          <EntriesTable rows={rows} selectable={!acting} />
+          <>
+            <EntriesTable rows={rows.slice(0, show)} selectable={!acting} />
+            {rows.length > show && (
+              <div className="show-more">
+                <span className="muted small">Showing {show} of {rows.length}.</span>
+                <Link href={more} className="btn btn-quiet" scroll={false}>Show {Math.min(PAGE, rows.length - show)} more</Link>
+              </div>
+            )}
+          </>
         )}
       </section>
     </>
